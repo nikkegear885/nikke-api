@@ -10,4 +10,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check src/legacy-core-v017.mjs && node --check src/diagnostic-data-v017.mjs && node --check src/worker.mjs && node --test
+      - run: node --check src/legacy-core-v018.mjs && node --check src/diagnostic-data-v018.mjs && node --check src/worker.mjs && node --test

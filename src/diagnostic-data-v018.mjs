@@ -102,5 +102,63 @@ export function inspectEffectRows(rows,shape,samples){
   }
 }
 
-export const EFFECT_DECODER_REVISION = '0.1.7-string-id';
+export const EFFECT_DECODER_REVISION = '0.1.8-overload-preview';
 export function effectDecoderSelfTest(){const m=new Map(),c=new Set();collectEffects([{id:'7000814',function_details:[{function_type:'StatAtk',function_value:1393,level:14}]}],m,c);const r=summarizeEffects([{parts:{head:[7000814,0,0]}}],m,c);return r.state_effect_ids_expected===1&&r.state_effect_ids_resolved===1&&r.state_effect_mapped_slots===1&&r.state_effect_mapping_complete===true&&m.get(7000814)?.[0]?.value===1393;}
+
+// Only the nine effect types confirmed by the owner's live response are decoded.
+// Signed raw values are retained. Integer and Percent are upstream storage types,
+// not display units. Both use hundredths of a percentage point for these effects.
+const OVERLOAD_TYPES=Object.freeze({
+  70005:['IncElementDmg','ele','우월 코드 대미지','Percent',1,954,2916],
+  70006:['StatAccuracyCircle','hit','명중률','Percent',-1,477,1463],
+  70007:['StatAmmoLoad','ammo','최대 장탄 수','Percent',1,2784,8537],
+  70008:['StatAtk','atk','공격력','Percent',1,477,1463],
+  70009:['StatChargeDamage','cdmg','차지 대미지','Integer',1,477,1463],
+  70010:['StatChargeTime','cspd','차지 속도','Percent',-1,198,609],
+  70011:['StatCritical','crit','크리티컬 확률','Integer',1,230,707],
+  70012:['StatCriticalDamage','critd','크리티컬 대미지','Integer',1,664,2036],
+  70013:['StatDef','def','방어력','Percent',1,477,1463]
+});
+export function decodeOverloadSlot(id,store,conflicts){
+  if(id===0)return {id:0,status:'empty'};
+  if(!Number.isSafeInteger(id)||id<=0)return {id:null,status:'missing'};
+  const unresolved={id,status:'unresolved'};
+  const spec=OVERLOAD_TYPES[Math.floor(id/100)];
+  const fs=store.get(id);
+  if(!spec||conflicts.has(id)||!Array.isArray(fs)||fs.length!==1)return unresolved;
+  const f=fs[0],level=id%100;
+  const [type,key,name,unit,sign,min,max]=spec;
+  const magnitude=f.value*sign;
+  if(f.type!==type||f.value_type!==unit||!Number.isSafeInteger(f.value)||level<1||level>15||f.level!==level||magnitude<min||magnitude>max)return unresolved;
+  if((level===1&&magnitude!==min)||(level===15&&magnitude!==max))return unresolved;
+  return {id,status:'decoded',key,name,tier:level,percent:magnitude/100,raw_value:f.value,raw_type:type,raw_value_type:unit};
+}
+export function buildOverloadPreview(rows,store,conflicts){
+  const decodedByCode=new Map();
+  const totals={decoded:0,empty:0,missing:0,unresolved:0};
+  const badIds=new Set();
+  const samples=[];
+  for(const row of rows){
+    const parts={};
+    for(const [slot,ids] of Object.entries(row.parts)){
+      parts[slot]=ids.map((id,i)=>{
+        const result={line:i+1,...decodeOverloadSlot(id,store,conflicts)};
+        totals[result.status]++;
+        if(result.status==='unresolved')badIds.add(id);
+        return result;
+      });
+    }
+    decodedByCode.set(String(row.name_code),parts);
+    if(row.name&&Object.values(parts).flat().filter(x=>x.status==='decoded').length===12&&samples.length<3)
+      samples.push({name:row.name,name_code:row.name_code,parts});
+  }
+  return {decodedByCode,diagnostics:{
+    overload_decoded_slots:totals.decoded,
+    overload_empty_slots:totals.empty,
+    overload_missing_slots:totals.missing,
+    overload_unresolved_slots:totals.unresolved,
+    overload_unresolved_ids:[...badIds].sort((a,b)=>a-b),
+    overload_conversion_complete:rows.length>0&&totals.missing===0&&totals.unresolved===0,
+    overload_preview_samples:samples
+  }};
+}

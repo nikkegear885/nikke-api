@@ -1,6 +1,6 @@
-import core from './legacy-core-v017.mjs';
-import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v017.mjs';
-const VERSION = '0.1.7-preview';
+import core from './legacy-core-v018.mjs';
+import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
+const VERSION = '0.1.8-preview';
 const REQUIRED_SESSION_SECRETS = Object.freeze([
   'BLABLALINK_GAME_TOKEN','BLABLALINK_GAME_OPENID','BLABLALINK_GAME_UID',
   'BLABLALINK_GAME_ADULT_STATUS','BLABLALINK_GAME_CHANNELID','BLABLALINK_GAME_GAMEID'
@@ -72,7 +72,7 @@ export function createWorker(upstream=core) {
         return reply({ok:false,error,candidates:error==='multiple_rosters'?data.candidates:undefined},response.status>=400&&response.status<=599?response.status:502);
       }
       if(path==='/session-check') return reply({ok:true,session_valid:true,checked_area:data.checked_area});
-      if(upstream===core && (!effectDecoderSelfTest() || data.diagnostics?.effect_decoder_revision!==EFFECT_DECODER_REVISION || !Number.isSafeInteger(data.diagnostics?.state_effect_ids_expected))) return reply({ok:false,error:'decoder_version_mismatch'},503);
+      if(upstream===core && (!effectDecoderSelfTest() || data.diagnostics?.effect_decoder_revision!==EFFECT_DECODER_REVISION || !Number.isSafeInteger(data.diagnostics?.state_effect_ids_expected) || typeof data.diagnostics?.overload_conversion_complete!=='boolean')) return reply({ok:false,error:'decoder_version_mismatch'},503);
       const updates=Array.isArray(data.updates)?data.updates:[];
       // Never advertise verified overload options or allow a write/import in this version.
       const owned=Array.isArray(data.ownedNames)?data.ownedNames:[];

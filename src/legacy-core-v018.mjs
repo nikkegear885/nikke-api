@@ -1,4 +1,4 @@
-import { readOptionIds, summarizeOptionIds, resourceCandidates, collectEffects, summarizeEffects, inspectEffectRows, EFFECT_DECODER_REVISION } from './diagnostic-data-v017.mjs';
+import { readOptionIds, summarizeOptionIds, resourceCandidates, collectEffects, summarizeEffects, inspectEffectRows, EFFECT_DECODER_REVISION, buildOverloadPreview } from './diagnostic-data-v018.mjs';
 // GitHub Actions deploy test 2026-10-06
 const ALLOWED_ORIGIN = 'https://nikkegear885.github.io';
 const PROFILE_API = 'https://api.blablalink.com/api/ugc/direct/standalonesite/User/GetUserProfile';
@@ -1085,6 +1085,14 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
 
   // GetUserCharacters is the authoritative roster. Do not infer ownership only
   // from the equipment-detail response: some owned characters can have no detail rows.
+  const overloadPreview=buildOverloadPreview(optionSamples,effectStore,effectConflicts);
+  for(const update of updates){
+    const decoded=overloadPreview.decodedByCode.get(String(update.name_code));
+    if(!decoded)continue;
+    for(const [slot,part] of [['head','머리'],['torso','몸통'],['arm','장갑'],['leg','다리']]){
+      if(update.parts[part]&&decoded[slot])update.parts[part].overload_preview=decoded[slot];
+    }
+  }
   const ownedNames = [...new Set(
     selected.characters
       .map(item => String(BUILTIN_NAME_CODES[String(item?.name_code ?? '').trim()] || '').trim())
@@ -1120,7 +1128,8 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
       state_effect_row_counts:effectCounts,
       state_effect_schema:[...effectShape].sort(),
       state_effect_samples:effectSamples,
-      ...summarizeEffects(optionSamples,effectStore,effectConflicts)
+      ...summarizeEffects(optionSamples,effectStore,effectConflicts),
+      ...overloadPreview.diagnostics
     },
     detail_count:detailCount,
     skill_data_count:updates.filter(item=>[item.skill1,item.skill2,item.burstSkill].some(value=>value!==null)).length,
