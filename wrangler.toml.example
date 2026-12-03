@@ -1,0 +1,9 @@
+name = "nikke-private-api"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-03"
+workers_dev = true
+# Create a NEW KV namespace; do not reuse the production worker namespace.
+[[kv_namespaces]]
+binding = "SERVICE_SESSION_KV"
+id = "REPLACE_WITH_NEW_KV_ID"
+# No cron or live deployment until manual verification.

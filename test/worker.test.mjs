@@ -1,0 +1,37 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createWorker} from '../src/worker.mjs';
+const key='test-only-key-abcdefghijklmnopqrstuvwxyz';
+const env={PRIVATE_API_KEY:key,OWNER_PROFILE_URL:'https://www.blablalink.com/user?openid=YWJj'};
+function req(path,body,token=key){return new Request('https://example.test'+path,{
+ method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+ ...(body===undefined?{}:{body:JSON.stringify(body)})});}
+const stub={async fetch(r){const b=await r.json();assert.equal(b.profile_url,env.OWNER_PROFILE_URL);
+ return Response.json({ok:true,character_count:1,ownedNames:['A'],updates:[{name:'A'}],checked_area:83});}};
+const worker=createWorker(stub);
+test('fails closed without configured secret',async()=>assert.equal((await worker.fetch(req('/health'),{})).status,503));
+test('rejects wrong or absent bearer key',async()=>{
+ assert.equal((await worker.fetch(req('/health',undefined,'wrong'),env)).status,401);
+ assert.equal((await worker.fetch(new Request('https://example.test/health'),env)).status,401);
+});
+test('authenticated health does not expose secrets',async()=>{
+ const r=await worker.fetch(req('/health'),env);assert.equal(r.status,200);
+ const b=await r.json();assert.equal(b.owner_configured,true);assert.equal(JSON.stringify(b).includes(key),false);
+ assert.equal(r.headers.get('Cache-Control'),'no-store');assert.equal(r.headers.get('Access-Control-Allow-Origin'),null);
+});
+test('blocks other profile and unknown routes',async()=>{
+ assert.equal((await worker.fetch(req('/sync-preview',{profile_url:'https://example.test'}),env)).status,400);
+ assert.equal((await worker.fetch(req('/sync',{}),env)).status,404);
+ assert.equal((await worker.fetch(req('/verify',{}),env)).status,404);
+ assert.equal((await worker.fetch(req('/sync-preview',{area_id:999}),env)).status,400);
+});
+test('requires configured owner',async()=>assert.equal((await worker.fetch(req('/sync-preview',{}),{PRIVATE_API_KEY:key})).status,503));
+test('only returns read-only preview',async()=>{
+ const r=await worker.fetch(req('/sync-preview',{area_id:83}),env);assert.equal(r.status,200);
+ const b=await r.json();assert.equal(b.apply_allowed,false);assert.equal(b.overload_options_verified,false);assert.equal(b.roster_complete,true);
+});
+test('returns no upstream message or credentials',async()=>{
+ const w=createWorker({async fetch(){return Response.json({ok:false,sync_type:'details_api_error',message:key},{status:502});}});
+ const r=await w.fetch(req('/sync-preview',{}),env);assert.equal(r.status,502);assert.equal(JSON.stringify(await r.json()).includes(key),false);
+});
+test('rejects oversized body',async()=>assert.equal((await worker.fetch(req('/sync-preview',{area_id:'x'.repeat(2000)}),env)).status,413));
