@@ -70,3 +70,10 @@ test('effect diagnostics preserve numeric structure and redact sensitive fields'
  assert.equal(samples[0].state_effect_id,7000503);assert.equal(samples[0].functions[0].value,1052);assert.equal(samples[0].functions[0].function_type,'StatAtk');
  assert.ok(!JSON.stringify(samples).includes('secret-value'));assert.ok(!JSON.stringify(samples).includes('openid'));assert.ok(!JSON.stringify(samples).includes('free text'));assert.ok([...schema].includes('state_effects[].functions[].value: number'));
 });
+
+test('joins decimal-string effect IDs with numeric gear IDs from the live response',()=>{
+ const store=new Map(),conflicts=new Set();
+ collectEffects([{id:'7000814',function_details:[{function_type:'StatAtk',function_value:1393,level:14,function_value_type:'Percent'}]},{id:'7000712',function_details:[{function_type:'StatAmmoLoad',function_value:7304,level:12}]},{id:'7000814x',function_details:[{function_type:'StatAtk',function_value:0}]}],store,conflicts);
+ const out=summarizeEffects([{parts:{head:[7000814,7000712,0],arm:[7000814,0,0]}}],store,conflicts);
+ assert.equal(out.state_effect_ids_resolved,2);assert.equal(out.state_effect_ids_expected,2);assert.equal(out.state_effect_mapped_slots,3);assert.equal(out.state_effect_mapping_complete,true);assert.deepEqual(out.state_effect_ids_missing,[]);assert.equal(store.get(7000814)[0].value,1393);assert.equal(store.get(7000814)[0].level,14);assert.equal(store.size,2);
+});

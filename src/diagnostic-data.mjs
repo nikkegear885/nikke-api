@@ -32,13 +32,15 @@ export function summarizeOptionIds(rows){
 
 export function collectEffects(rows,store,conflicts){
   for(const row of rows){
-    const id=row?.id;
+    // The live upstream returns state effect IDs as decimal strings.
+    const rawId=row?.id;
+    const id=typeof rawId==='string'&&/^[1-9]\d{0,14}$/.test(rawId)?Number(rawId):rawId;
     if(!Number.isSafeInteger(id)||id<=0||!Array.isArray(row.function_details))continue;
     const details=[];
     for(const f of row.function_details){
       const type=f?.function_type,value=f?.function_value;
       if((typeof type==='string'&&/^[A-Za-z0-9_]{1,80}$/.test(type)||Number.isSafeInteger(type))&&typeof value==='number'&&Number.isFinite(value))
-        details.push({type,value});
+        details.push({type,value,...(typeof f.function_value_type==='string'&&/^[A-Za-z0-9_]{1,80}$/.test(f.function_value_type)?{value_type:f.function_value_type}:{}),...(Number.isSafeInteger(f.level)&&f.level>=1&&f.level<=15?{level:f.level}:{})});
     }
     if(!details.length)continue;
     const signature=JSON.stringify(details);
@@ -57,6 +59,9 @@ export function summarizeEffects(rows,store,conflicts){
   }
   return {
     state_effect_ids_resolved:verified.length,
+    state_effect_ids_expected:wanted.size,
+    state_effect_mapping_complete:wanted.size>0&&verified.length===wanted.size,
+    state_effect_mapped_slots:rows.flatMap(r=>Object.values(r.parts).flat()).filter(v=>v>0&&store.has(v)&&!conflicts.has(v)).length,
     state_effect_ids_missing:[...wanted].filter(id=>!store.has(id)).sort((a,b)=>a-b),
     state_effect_ids_conflicting:[...wanted].filter(id=>conflicts.has(id)).sort((a,b)=>a-b),
     state_effect_groups:Object.entries(groups).map(([group,items])=>({group,count:items.length,first:items[0],last:items[items.length-1],function_types:[...new Set(items.flatMap(x=>x.functions.map(f=>f.type)))]}))
