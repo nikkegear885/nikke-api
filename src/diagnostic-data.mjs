@@ -29,3 +29,36 @@ export function summarizeOptionIds(rows){
   samples.sort((a,b)=>b.populated-a.populated||String(a.name_code).localeCompare(String(b.name_code)));
   return {distinct_positive_option_ids:[...ids].sort((a,b)=>a-b),zero_option_slots:empty,missing_option_slots:missing,positive_option_slots:nonzero,option_samples:samples.slice(0,3)};
 }
+
+export function collectEffects(rows,store,conflicts){
+  for(const row of rows){
+    const id=row?.id;
+    if(!Number.isSafeInteger(id)||id<=0||!Array.isArray(row.function_details))continue;
+    const details=[];
+    for(const f of row.function_details){
+      const type=f?.function_type,value=f?.function_value;
+      if((typeof type==='string'&&/^[A-Za-z0-9_]{1,80}$/.test(type)||Number.isSafeInteger(type))&&typeof value==='number'&&Number.isFinite(value))
+        details.push({type,value});
+    }
+    if(!details.length)continue;
+    const signature=JSON.stringify(details);
+    if(store.has(id)&&JSON.stringify(store.get(id))!==signature)conflicts.add(id);
+    else store.set(id,details);
+  }
+}
+export function summarizeEffects(rows,store,conflicts){
+  const wanted=new Set(rows.flatMap(r=>Object.values(r.parts).flat()).filter(v=>typeof v==='number'&&v>0));
+  const verified=[...wanted].filter(id=>store.has(id)&&!conflicts.has(id)).sort((a,b)=>a-b);
+  const groups={};
+  for(const id of verified){
+    const group=String(Math.floor(id/100));
+    if(!groups[group])groups[group]=[];
+    groups[group].push({id,functions:store.get(id)});
+  }
+  return {
+    state_effect_ids_resolved:verified.length,
+    state_effect_ids_missing:[...wanted].filter(id=>!store.has(id)).sort((a,b)=>a-b),
+    state_effect_ids_conflicting:[...wanted].filter(id=>conflicts.has(id)).sort((a,b)=>a-b),
+    state_effect_groups:Object.entries(groups).map(([group,items])=>({group,count:items.length,first:items[0],last:items[items.length-1],function_types:[...new Set(items.flatMap(x=>x.functions.map(f=>f.type)))]}))
+  };
+}

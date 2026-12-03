@@ -53,3 +53,12 @@ test('option IDs retain exact positions and distinguish zero from missing',()=>{
  assert.deepEqual(p.head,[1001001,0,1009001]);assert.deepEqual(p.arm,[null,null,null]);
  const s=summarizeOptionIds([{name:'A',name_code:'1',parts:p}]);assert.equal(s.positive_option_slots,2);assert.equal(s.zero_option_slots,1);assert.equal(s.missing_option_slots,9);assert.deepEqual(s.distinct_positive_option_ids,[1001001,1009001]);
 });
+
+import {collectEffects,summarizeEffects} from '../src/diagnostic-data.mjs';
+test('collects live effect values without inferring labels or scaling and detects conflicts',()=>{
+ const s=new Map(),c=new Set();const rows=[{parts:{head:[7000514,7000511,0]}}];
+ collectEffects([{id:7000514,function_details:[{function_type:'StatAtk',function_value:1052,secret:'ignore'}]}],s,c);
+ let out=summarizeEffects(rows,s,c);assert.equal(out.state_effect_ids_resolved,1);assert.deepEqual(out.state_effect_ids_missing,[7000511]);assert.deepEqual(out.state_effect_groups[0].first.functions,[{type:'StatAtk',value:1052}]);
+ collectEffects([{id:7000514,function_details:[{function_type:'StatAtk',function_value:999}]}],s,c);
+ out=summarizeEffects(rows,s,c);assert.equal(out.state_effect_ids_resolved,0);assert.deepEqual(out.state_effect_ids_conflicting,[7000514]);
+});
