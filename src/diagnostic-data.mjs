@@ -62,3 +62,37 @@ export function summarizeEffects(rows,store,conflicts){
     state_effect_groups:Object.entries(groups).map(([group,items])=>({group,count:items.length,first:items[0],last:items[items.length-1],function_types:[...new Set(items.flatMap(x=>x.functions.map(f=>f.type)))]}))
   };
 }
+
+/* Bounded, owner-only diagnostics. Never include credential-like keys, free text,
+   profile data, or unbounded upstream records. No option values are applied. */
+export function inspectEffectRows(rows,shape,samples){
+  const denied=/token|secret|password|cookie|auth|openid|uid|email|phone|session|user|account|profile|credential|login/i;
+  const safeKey=k=>/^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/.test(k)&&!denied.test(k);
+  const enumKey=k=>/^(?:type|function_type|effect_type|stat_type|value_type|function_name|stat_name|key|kind|operation|operator)$/i.test(k);
+  function walk(v,path,depth,key){
+    if(depth>5)return undefined;
+    const type=v===null?'null':Array.isArray(v)?'array':typeof v;
+    if(shape.size<180)shape.add(path+': '+type);
+    if(typeof v==='number'&&Number.isFinite(v))return v;
+    if(typeof v==='boolean'||v===null)return v;
+    if(typeof v==='string'){
+      if(/^[-+]?\d{1,12}(?:\.\d{1,8})?$/.test(v))return v;
+      if(enumKey(key)&&/^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(v))return v;
+      return undefined;
+    }
+    if(Array.isArray(v))return v.slice(0,3).map(x=>walk(x,path+'[]',depth+1,key)).filter(x=>x!==undefined);
+    if(v&&typeof v==='object'){
+      const o={};
+      for(const [k,x] of Object.entries(v).slice(0,40)){
+        if(!safeKey(k))continue;
+        const y=walk(x,path+'.'+k,depth+1,k);
+        if(y!==undefined)o[k]=y;
+      }
+      return o;
+    }
+  }
+  for(const row of rows.slice(0,20)){
+    const sample=walk(row,'state_effects[]',0,'');
+    if(sample!==undefined&&samples.length<5&&!samples.some(x=>JSON.stringify(x)===JSON.stringify(sample)))samples.push(sample);
+  }
+}

@@ -62,3 +62,11 @@ test('collects live effect values without inferring labels or scaling and detect
  collectEffects([{id:7000514,function_details:[{function_type:'StatAtk',function_value:999}]}],s,c);
  out=summarizeEffects(rows,s,c);assert.equal(out.state_effect_ids_resolved,0);assert.deepEqual(out.state_effect_ids_conflicting,[7000514]);
 });
+
+import {inspectEffectRows} from '../src/diagnostic-data.mjs';
+test('effect diagnostics preserve numeric structure and redact sensitive fields',()=>{
+ const schema=new Set(),samples=[];
+ inspectEffectRows([{state_effect_id:7000503,functions:[{function_type:'StatAtk',value:1052,token:'secret-value',description:'free text'}],openid:1234}],schema,samples);
+ assert.equal(samples[0].state_effect_id,7000503);assert.equal(samples[0].functions[0].value,1052);assert.equal(samples[0].functions[0].function_type,'StatAtk');
+ assert.ok(!JSON.stringify(samples).includes('secret-value'));assert.ok(!JSON.stringify(samples).includes('openid'));assert.ok(!JSON.stringify(samples).includes('free text'));assert.ok([...schema].includes('state_effects[].functions[].value: number'));
+});

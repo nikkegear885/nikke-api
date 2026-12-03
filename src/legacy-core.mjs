@@ -1,4 +1,4 @@
-import { readOptionIds, summarizeOptionIds, resourceCandidates, collectEffects, summarizeEffects } from './diagnostic-data.mjs';
+import { readOptionIds, summarizeOptionIds, resourceCandidates, collectEffects, summarizeEffects, inspectEffectRows } from './diagnostic-data.mjs';
 // GitHub Actions deploy test 2026-10-06
 const ALLOWED_ORIGIN = 'https://nikkegear885.github.io';
 const PROFILE_API = 'https://api.blablalink.com/api/ugc/direct/standalonesite/User/GetUserProfile';
@@ -917,6 +917,9 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
   const effectStore = new Map();
   const effectConflicts = new Set();
   let effectBatchCount=0;
+  const effectShape = new Set();
+  const effectSamples = [];
+  const effectCounts = [];
   const unknownResources = [];
   const detailCodes = new Set();
   const duplicateDetailCodes = new Set();
@@ -994,6 +997,8 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
     if(Array.isArray(result.data?.state_effects)){
       effectBatchCount++;
       collectEffects(result.data.state_effects,effectStore,effectConflicts);
+      effectCounts.push(result.data.state_effects.length);
+      inspectEffectRows(result.data.state_effects,effectShape,effectSamples);
     }
 
     for(const char of details){
@@ -1111,6 +1116,9 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
       unknown_resource_candidates:unknownResources,
       ...summarizeOptionIds(optionSamples),
       state_effect_batches:effectBatchCount,
+      state_effect_row_counts:effectCounts,
+      state_effect_schema:[...effectShape].sort(),
+      state_effect_samples:effectSamples,
       ...summarizeEffects(optionSamples,effectStore,effectConflicts)
     },
     detail_count:detailCount,
