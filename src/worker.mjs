@@ -1,6 +1,7 @@
 import core from './legacy-core-v018.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
-const VERSION = '0.1.8-preview';
+import {connectionAsset} from './connection-page-v019.mjs';
+const VERSION = '0.1.9-preview';
 const REQUIRED_SESSION_SECRETS = Object.freeze([
   'BLABLALINK_GAME_TOKEN','BLABLALINK_GAME_OPENID','BLABLALINK_GAME_UID',
   'BLABLALINK_GAME_ADULT_STATUS','BLABLALINK_GAME_CHANNELID','BLABLALINK_GAME_GAMEID'
@@ -33,13 +34,15 @@ function ownerURL(env) {
 }
 export function createWorker(upstream=core) {
   return {async fetch(request,env) {
+    const path=new URL(request.url).pathname;
+    const asset=connectionAsset(path,request.method);
+    if(asset)return asset;
     // No public CORS, no public diagnostic route, no browser-embedded secret.
     const secret=env.PRIVATE_API_KEY;
     if(typeof secret!=='string'||secret.length<32) return reply({ok:false,error:'not_configured'},503);
     const auth=request.headers.get('Authorization')||'';
     if(auth.length>512||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),secret))
       return reply({ok:false,error:'unauthorized'},401);
-    const path=new URL(request.url).pathname;
     if(path==='/health'&&request.method==='GET') return reply({ok:true,version:VERSION,mode:'preview',owner_configured:!!ownerURL(env),session_secrets_missing:missingSessionSecrets(env),effect_decoder_revision:EFFECT_DECODER_REVISION,effect_decoder_selftest:effectDecoderSelfTest()});
     if(!['/session-check','/sync-preview'].includes(path)) return reply({ok:false,error:'not_found'},404);
     if(request.method!=='POST') return reply({ok:false,error:'method_not_allowed'},405);

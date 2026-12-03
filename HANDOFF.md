@@ -71,3 +71,7 @@ try {
 ## 2026-12-04 — game value comparison completed
 - User confirmed the Rapi: Red Hood equipment values matched the actual game. Live option conversion and representative game comparison complete (596/596 slots converted; not every game screen manually checked).
 - Optional recovery helper `scripts/Update-PrivateSession.ps1` added; offline test only by default. Actual bulk update not performed because the session is healthy. No changes to API runtime, main site, or test site. Next: inspect test site integration, using owner-only preview and fail-closed import semantics.
+
+## 2026-12-04 — test sandbox save confirmed
+- Test preview and separate sandbox saved successfully: 194 matched, 0 name mismatches, 3224 changed fields, 646 unknown fields preserved, 12 rows untouched. Rapi totals atk 49.37, ele 95.63, ammo 173.92. Test site commits 26326208931ca583750e4c3b258cc6e142afe608 and d60b6bce9fa0c53efa5f3c05b44f0e31c1316d9d passed CI and Pages deployment. Production and test use the same origin/storage keys; do not write normal account data before explicit approval.
+- API 0.1.9 adds a static owner-key entry popup on the separate Worker origin. Only read-only preview data is passed to the fixed GitHub Pages origin through a nonce/source/origin checked handshake. No secret is passed to the opener or stored by the page. API data routes remain bearer protected; public static shell alone is unauthenticated. Live browser connection still needs verification. The test site retains JSON fallback and isolated sandbox.

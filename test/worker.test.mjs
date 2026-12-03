@@ -105,3 +105,13 @@ test('decodes nine live effect types and signed reductions without inventing loc
  const d2=buildOverloadPreview([{name_code:'2',parts:{head:[7000815,null,7000801]}}],s,c);assert.equal(d2.diagnostics.overload_conversion_complete,false);
  c.add(7000815);assert.equal(decodeOverloadSlot(7000815,s,c).status,'unresolved');
 });
+
+test('public connection assets are static, isolated, and do not expose owner credentials',async()=>{
+ for(const path of ['/connect','/connect.js','/connect.css']){
+  const r=await worker.fetch(new Request('https://example.test'+path),env);
+  assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'no-store');assert.equal(r.headers.get('Access-Control-Allow-Origin'),null);assert.match(r.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);
+  const body=await r.text();assert.equal(body.includes(key),false);assert.equal(body.includes(env.OWNER_PROFILE_URL),false);
+ }
+ assert.equal((await worker.fetch(new Request('https://example.test/connect',{method:'POST'}),env)).status,405);
+ assert.equal((await worker.fetch(new Request('https://example.test/sync-preview',{method:'POST',body:'{}'}),env)).status,401);
+});
