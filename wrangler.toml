@@ -1,0 +1,11 @@
+name = "nikke-private-api"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-03"
+workers_dev = true
+
+# Dedicated private API KV; do not reuse the production namespace.
+[[kv_namespaces]]
+binding = "SERVICE_SESSION_KV"
+id = "f07b8e6e82b740dfbd4a632a9e2556a4"
+
+# No cron until live session verification.

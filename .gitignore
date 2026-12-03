@@ -2,7 +2,6 @@
 .dev.vars.*
 .env
 .env.*
-wrangler.toml
 .wrangler/
 node_modules/
 *.log
