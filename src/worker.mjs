@@ -1,4 +1,5 @@
-import core from './legacy-core-v018.mjs';
+import core from './legacy-core-v021.mjs';
+import {createPublicHandler} from './public-sync-v021.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';
 const VERSION = '0.2.0-preview';
@@ -33,9 +34,9 @@ function ownerURL(env) {
   } catch {return null;}
 }
 // Only the verified JP owner response may be used for an explicit local partial update.
-export function localPartialApplyEligible(data){
+export function localPartialApplyEligible(data,ownerOnly=true){
  const d=data?.diagnostics, count=data?.character_count;
- if(data?.ok!==true||data.area_id!==81||!Number.isSafeInteger(count)||count<=0||data.detail_count!==count||
+ if(data?.ok!==true||(ownerOnly?data.area_id!==81:!AREAS.has(data.area_id))||!Number.isSafeInteger(count)||count<=0||data.detail_count!==count||
    !d||d.effect_decoder_revision!==EFFECT_DECODER_REVISION||d.overload_conversion_complete!==true||
    d.overload_missing_slots!==0||d.overload_unresolved_slots!==0||d.roster_unique_code_count!==count||d.detail_unique_code_count!==count||
    !Number.isSafeInteger(d.overload_decoded_slots)||!Number.isSafeInteger(d.overload_empty_slots)||
@@ -47,9 +48,11 @@ export function localPartialApplyEligible(data){
  const ids=new Set(data.unresolved.map(u=>u?.name_code));
  return ids.size===data.unresolved.length&&d.unknown_roster_codes.length===ids.size&&d.unknown_roster_codes.every(k=>ids.has(k));
 }
-export function createWorker(upstream=core) {
+export function createWorker(upstream=core,publicLookup=undefined) {
+  const publicHandler=createPublicHandler(localPartialApplyEligible,publicLookup);
   return {async fetch(request,env) {
     const path=new URL(request.url).pathname;
+    if(path==='/public-sync-preview')return publicHandler(request,env);
     const asset=connectionAsset(path,request.method);
     if(asset)return asset;
     // No public CORS, no public diagnostic route, no browser-embedded secret.

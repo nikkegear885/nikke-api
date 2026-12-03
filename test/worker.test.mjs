@@ -124,3 +124,29 @@ test('only complete JP data can authorize explicit local partial update; full ap
   const p=make();edit(p);assert.equal(localPartialApplyEligible(p),false);
  }
 });
+
+import {normalizePublicURL} from '../src/public-sync-v021.mjs';
+import {anonymousPublicPreview} from '../src/legacy-core-v021.mjs';
+const publicURL='https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-123456789'));
+const betaEnv={PUBLIC_SYNC_LIMITER:{async limit(){return {success:true}}},PUBLIC_SYNC_GLOBAL_LIMITER:{async limit(){return {success:true}}}};
+function pubreq(body,origin='https://nikkegear885.github.io'){return new Request('https://example.test/public-sync-preview',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)});}
+test('public route rejects malformed profiles, wrong origin, missing rate limiter and incomplete data',async()=>{
+ let called=0;const w=createWorker(stub,async()=>{called++;return {ok:false};});
+ assert.equal(normalizePublicURL(publicURL),publicURL);
+ assert.equal(normalizePublicURL('https://evil.example/user?openid=abc'),null);
+ assert.equal((await w.fetch(pubreq({profile_url:publicURL},'https://evil.example'),betaEnv)).status,403);
+ assert.equal((await w.fetch(pubreq({profile_url:publicURL}),{})).status,503);
+ assert.equal((await w.fetch(pubreq({profile_url:publicURL,token:'x'}),betaEnv)).status,400);
+ assert.equal((await w.fetch(pubreq({profile_url:publicURL}),{...betaEnv,PUBLIC_SYNC_LIMITER:{async limit(){return {success:false}}}})).status,429);
+ assert.equal(called,0);
+ assert.equal((await w.fetch(pubreq({profile_url:publicURL}),betaEnv)).status,422);assert.equal(called,1);
+});
+test('public upstream token rejection never uses cookies or attempts credential renewal',async()=>{
+ const original=globalThis.fetch;let calls=0;
+ try{
+ globalThis.fetch=async(url,opts)=>{calls++;assert.equal(new Headers(opts.headers).has('Cookie'),false);assert.equal(new Headers(opts.headers).has('Authorization'),false);
+ if(calls===1)return Response.json({code:0,data:{info:{intl_openid:'29080-123456789'}}});
+ return Response.json({code:300001,msg:'denied'});};
+ await assert.rejects(()=>anonymousPublicPreview(publicURL,81));assert.equal(calls,2);
+ }finally{globalThis.fetch=original;}
+});

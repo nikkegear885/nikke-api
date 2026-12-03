@@ -11,3 +11,18 @@ binding = "SERVICE_SESSION_KV"
 id = "f07b8e6e82b740dfbd4a632a9e2556a4"
 
 # No cron until live session verification.
+
+# Anonymous beta, bounded per IP and per Cloudflare location. Not a global hard cap.
+[[ratelimits]]
+name = "PUBLIC_SYNC_LIMITER"
+namespace_id = "2026120401"
+[ratelimits.simple]
+limit = 3
+period = 60
+
+[[ratelimits]]
+name = "PUBLIC_SYNC_GLOBAL_LIMITER"
+namespace_id = "2026120402"
+[ratelimits.simple]
+limit = 12
+period = 60
