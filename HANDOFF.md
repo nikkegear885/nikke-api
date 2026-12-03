@@ -1,0 +1,61 @@
+# NIKKE 개인 API — 작업 인수인계 (2026-12-04 KST)
+
+## 작업 중단 지점
+- 사용자 요청: 오늘은 여기까지. 다음 작업은 다른 컴퓨터에서 잠시 진행 예정.
+- 전체 진행률 추정 약 75%. 수치 자체는 작업량 추정이며 완료 판정은 실제 검사 기준.
+- 비공개 개인 전용 API만 개발 중. 기존 본섭, 테섭 및 기존 Cloudflare Worker는 수정하지 않는다.
+- 미식별 니케 1명(코드 5189, 리소스 ID 522)은 사용자 지시에 따라 나중에 확인한다.
+
+## 저장소 및 서비스
+- 개인 API: https://github.com/nikkegear885/nikke-api (private)
+- 신규 Worker: nikke-private-api
+- Worker URL: https://nikke-private-api.nikke-profile-verify.workers.dev
+- 본섭: https://nikkegear885.github.io/nikke-/
+- 테섭: https://nikkegear885.github.io/nikke-profile-auth-test/
+- 신규 Worker의 Git 자동 배포: main, npx wrangler deploy. KV SERVICE_SESSION_KV 유지.
+- 인증 정보와 API 키는 Cloudflare Secret에 보관. 값은 저장소, 인수인계 문서, 채팅, 캡처에 기록하지 않는다.
+
+## 완료/검증된 내용
+- 개인 인증, 소유자 프로필 한정 조회, 일본 서버(81), 보유 195명 및 상세 195명 수신 성공.
+- 0.1.4에서 미식별 5명 중 4명 등록. 5189만 남음.
+- 0.1.7 실서버: effect_decoder_selftest=True, 옵션 ID 116/116, 장착 슬롯 596/596, 누락 및 충돌 0. 전체 슬롯 2340, 빈 슬롯 1744, 조회 누락 0.
+- 효과 ID의 문자열/숫자 불일치를 해결. 버전 지정 모듈 및 자체 검사 도입.
+- 확인된 9종: 70005 우코 IncElementDmg; 70006 명중 StatAccuracyCircle(음수); 70007 장탄 StatAmmoLoad; 70008 공증 StatAtk; 70009 차댐 StatChargeDamage; 70010 차속 StatChargeTime(음수); 70011 크확 StatCritical; 70012 크뎀 StatCriticalDamage; 70013 방어 StatDef.
+- 0.1.8 코드 커밋 89f0c225b1c800a95e4d540993f11245cb74df0a. 자동 테스트 성공: https://github.com/nikkegear885/nikke-api/actions/runs/47142761695
+- 0.1.8에서는 각 장비 3줄별 decoded/empty/missing/unresolved 상태, 한국어 효과명, key, T단계, percent, 원본 수치와 타입을 overload_preview에 기록한다. 원본 수치/100, 명중 및 차속은 부호 반전. 9종 타입·수치 범위·단계·저장 타입 불일치 시 미해결 처리.
+- 0.1.8 실서버 검사는 아직 실행하지 않았다. 실제 게임 화면과 대조도 남음. 잠금 여부는 확인되지 않았으므로 추정하지 않는다.
+- 읽기 전용: apply_allowed=false, overload_options_verified=false. 미식별 1명으로 roster_complete=false인 상태는 예상되는 결과. 기존 데이터 덮어쓰기 금지.
+
+## 다음 컴퓨터에서 시작할 단계
+1. 같은 ChatGPT 계정 및 NIKKE Gear Manager 프로젝트, 필요시 본 GitHub 저장소에 로그인. 기존 PC의 소스 파일을 옮길 필요는 없다.
+2. Cloudflare 신규 Worker Deployments에서 0.1.8 코드가 배포되었는지 확인(아래 health로 최종 확인).
+3. 원래 안전하게 보관한 PRIVATE_API_KEY를 사용한다. 다른 컴퓨터에서 키를 가져올 수 없으면 Cloudflare Secret의 값을 다시 표시할 수 있다고 가정하지 말 것. 필요할 경우 사용자 승인 하에 새 키로 교체하고 안전하게 보관. 기존 키는 무효화된다. BlaBlaLink 세션용 Secret을 불필요하게 다시 등록하지 않는다.
+4. Windows PowerShell에서 아래 명령을 실행하고 결과만 공유한다. 키나 세션 값은 공유하지 않는다.
+
+```powershell
+$base = "https://nikke-private-api.nikke-profile-verify.workers.dev"
+$key = Read-Host "PRIVATE_API_KEY" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($key)
+try {
+    $headers = @{
+        Authorization = "Bearer " + [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+    }
+    Invoke-RestMethod "$base/health" -Headers $headers | Format-List
+    $result = Invoke-RestMethod "$base/sync-preview" -Method Post -Headers $headers -ContentType "application/json" -Body "{}"
+    $result.diagnostics | Select-Object overload_decoded_slots,overload_empty_slots,overload_missing_slots,overload_unresolved_slots,overload_unresolved_ids,overload_conversion_complete,overload_preview_samples | ConvertTo-Json -Depth 10
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    Remove-Variable key,ptr,headers -ErrorAction SilentlyContinue
+}
+```
+
+검사 기준: version=0.1.8-preview, decoder revision=0.1.8-overload-preview, selftest=True, 인증 누락 없음. 동일한 장비 상태라면 decoded=596, empty=1744, missing=0, unresolved=0, conversion_complete=True. 장비가 변경되었다면 숫자는 달라질 수 있음. 실제 게임 표시와 표본 대조 필요.
+
+## 이후 순서
+1. 0.1.8 실서버 출력 및 게임 화면 대조. 미해결 옵션이 있으면 먼저 원인 수정.
+2. 인증 만료 시 본인 직접 갱신하는 안전한 편의 기능 설계/구현. 현행 수동 Secret 방식 및 KV 유지; 키 노출 금지.
+3. 사용자 지시에 따라 테스트 사이트 연결. 브라우저 코드에 API 키 내장 금지. 기존 보유/미보유/장비/스킬 보호, 미식별과 조회 누락을 빈 값으로 처리하지 않도록 검증.
+4. 검증 후 사용자 승인으로 본섭의 개인 전용 선택 경로 적용. 다른 사용자의 기존 동기화 경로 유지.
+5. 최종 안정성 및 오류 검수. 미식별 5189는 별도 확인.
+- 사용자는 가능한 단계는 추가 확인 없이 직접 진행하고, 직접 수행이 필요한 단계에서만 안내받기를 선호한다.
+- 이 문서는 상태 기록이며 비밀값을 포함하지 않는다.
