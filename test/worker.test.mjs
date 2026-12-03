@@ -35,3 +35,9 @@ test('returns no upstream message or credentials',async()=>{
  const r=await w.fetch(req('/sync-preview',{}),env);assert.equal(r.status,502);assert.equal(JSON.stringify(await r.json()).includes(key),false);
 });
 test('rejects oversized body',async()=>assert.equal((await worker.fetch(req('/sync-preview',{area_id:'x'.repeat(2000)}),env)).status,413));
+
+test('diagnostics remain owner-only and cannot enable applying data',async()=>{
+ const w=createWorker({async fetch(){return Response.json({ok:true,character_count:1,ownedNames:[],diagnostics:{unknown_roster_codes:['1234'],equipment_schema_fields:['head_equip_tier: number']}});}});
+ const denied=await w.fetch(req('/sync-preview',{},'wrong'),env);assert.equal(denied.status,401);
+ const r=await w.fetch(req('/sync-preview',{}),env);const b=await r.json();assert.equal(b.apply_allowed,false);assert.deepEqual(b.diagnostics.unknown_roster_codes,['1234']);
+});

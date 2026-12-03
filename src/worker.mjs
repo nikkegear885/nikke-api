@@ -1,5 +1,5 @@
 import core from './legacy-core.mjs';
-const VERSION = '0.1.0-preview';
+const VERSION = '0.1.1-preview';
 const AREAS = new Set([81,82,83,84,85]);
 const reply = (body,status=200) => new Response(JSON.stringify(body),{
   status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
@@ -71,7 +71,8 @@ export function createWorker(upstream=core) {
       return reply({ok:true,preview_only:true,apply_allowed:false,overload_options_verified:false,
         roster_complete:Number.isInteger(count)&&count>0&&owned.length===count&&new Set(owned).size===count,
         area_id:data.area_id,character_count:data.character_count,detail_count:data.detail_count,
-        ownedNames:owned,updates,unresolved:Array.isArray(data.unresolved)?data.unresolved:[]});
+        ownedNames:owned,updates,unresolved:Array.isArray(data.unresolved)?data.unresolved:[],
+        diagnostics:data.diagnostics&&typeof data.diagnostics==='object'?data.diagnostics:null});
     }catch{return reply({ok:false,error:'upstream_error'},502);}
   }};
 }

@@ -911,6 +911,26 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
   }
 
   let detailCount = 0;
+  const schemaFields = new Set();
+  const detailCodes = new Set();
+  const duplicateDetailCodes = new Set();
+  const expectedCodes = new Set(nameCodes.map(String));
+  const safeKey = k => /^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/.test(k) && !/token|secret|password|cookie|auth|openid|uid|email|phone/i.test(k);
+  function inspectShape(value, prefix='', depth=0){
+    if(!value || typeof value!=='object' || depth>3 || schemaFields.size>=250)return;
+    if(Array.isArray(value)){
+      for(const item of value.slice(0,3))inspectShape(item,prefix+'[]',depth+1);
+      return;
+    }
+    for(const [k,v] of Object.entries(value)){
+      if(!safeKey(k)||schemaFields.size>=250)continue;
+      if(depth===0&&!/equip|gear|custom|option|overload|skill|burst|head|torso|arm|leg|grade|core|name_code/i.test(k))continue;
+      const p=prefix?prefix+'.'+k:k;
+      const type=v===null?'null':Array.isArray(v)?'array':typeof v;
+      schemaFields.add(p+': '+type);
+      if(v&&typeof v==='object')inspectShape(v,p,depth+1);
+    }
+  }
   const updates = [];
   const unresolved = [];
   const seen = new Set();
@@ -967,7 +987,12 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
     detailCount += details.length;
 
     for(const char of details){
+      inspectShape(char);
       const code = String(char?.name_code ?? '').trim();
+      if(/^\d+$/.test(code)){
+        if(detailCodes.has(code))duplicateDetailCodes.add(code);
+        detailCodes.add(code);
+      }
       if(!code || seen.has(code)) continue;
       seen.add(code);
 
@@ -1050,6 +1075,15 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
     character_count:selected.characters.length,
     ownedNames,
     owned_name_count:ownedNames.length,
+    diagnostics:{
+      roster_unique_code_count:expectedCodes.size,
+      detail_unique_code_count:detailCodes.size,
+      unknown_roster_codes:[...expectedCodes].filter(code=>!BUILTIN_NAME_CODES[code]),
+      missing_detail_codes:[...expectedCodes].filter(code=>!detailCodes.has(code)),
+      unexpected_detail_codes:[...detailCodes].filter(code=>!expectedCodes.has(code)),
+      duplicate_detail_codes:[...duplicateDetailCodes],
+      equipment_schema_fields:[...schemaFields].sort()
+    },
     detail_count:detailCount,
     skill_data_count:updates.filter(item=>[item.skill1,item.skill2,item.burstSkill].some(value=>value!==null)).length,
     skill_missing_count:updates.filter(item=>[item.skill1,item.skill2,item.burstSkill].some(value=>value===null)).length,
