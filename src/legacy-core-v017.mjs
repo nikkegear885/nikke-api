@@ -1,4 +1,4 @@
-import { readOptionIds, summarizeOptionIds, resourceCandidates, collectEffects, summarizeEffects, inspectEffectRows } from './diagnostic-data.mjs';
+import { readOptionIds, summarizeOptionIds, resourceCandidates, collectEffects, summarizeEffects, inspectEffectRows, EFFECT_DECODER_REVISION } from './diagnostic-data-v017.mjs';
 // GitHub Actions deploy test 2026-10-06
 const ALLOWED_ORIGIN = 'https://nikkegear885.github.io';
 const PROFILE_API = 'https://api.blablalink.com/api/ugc/direct/standalonesite/User/GetUserProfile';
@@ -1115,6 +1115,7 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
       equipment_schema_fields:[...schemaFields].sort(),
       unknown_resource_candidates:unknownResources,
       ...summarizeOptionIds(optionSamples),
+      effect_decoder_revision:EFFECT_DECODER_REVISION,
       state_effect_batches:effectBatchCount,
       state_effect_row_counts:effectCounts,
       state_effect_schema:[...effectShape].sort(),

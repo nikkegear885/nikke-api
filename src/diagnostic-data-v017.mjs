@@ -101,3 +101,6 @@ export function inspectEffectRows(rows,shape,samples){
     if(sample!==undefined&&samples.length<5&&!samples.some(x=>JSON.stringify(x)===JSON.stringify(sample)))samples.push(sample);
   }
 }
+
+export const EFFECT_DECODER_REVISION = '0.1.7-string-id';
+export function effectDecoderSelfTest(){const m=new Map(),c=new Set();collectEffects([{id:'7000814',function_details:[{function_type:'StatAtk',function_value:1393,level:14}]}],m,c);const r=summarizeEffects([{parts:{head:[7000814,0,0]}}],m,c);return r.state_effect_ids_expected===1&&r.state_effect_ids_resolved===1&&r.state_effect_mapped_slots===1&&r.state_effect_mapping_complete===true&&m.get(7000814)?.[0]?.value===1393;}

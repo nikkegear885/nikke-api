@@ -47,14 +47,14 @@ test('authenticated health reports missing secret names only',async()=>{
  const b=await r.json();assert.equal(b.session_secrets_missing.length,5);assert.ok(!b.session_secrets_missing.includes('BLABLALINK_GAME_TOKEN'));assert.ok(!JSON.stringify(b).includes('example-value-not-to-display'));
 });
 
-import {readOptionIds,summarizeOptionIds} from '../src/diagnostic-data.mjs';
+import {readOptionIds,summarizeOptionIds} from '../src/diagnostic-data-v017.mjs';
 test('option IDs retain exact positions and distinguish zero from missing',()=>{
  const p=readOptionIds({head_equip_option1_id:1001001,head_equip_option2_id:0,head_equip_option3_id:1009001,arm_equip_option1_id:-1});
  assert.deepEqual(p.head,[1001001,0,1009001]);assert.deepEqual(p.arm,[null,null,null]);
  const s=summarizeOptionIds([{name:'A',name_code:'1',parts:p}]);assert.equal(s.positive_option_slots,2);assert.equal(s.zero_option_slots,1);assert.equal(s.missing_option_slots,9);assert.deepEqual(s.distinct_positive_option_ids,[1001001,1009001]);
 });
 
-import {collectEffects,summarizeEffects} from '../src/diagnostic-data.mjs';
+import {collectEffects,summarizeEffects} from '../src/diagnostic-data-v017.mjs';
 test('collects live effect values without inferring labels or scaling and detects conflicts',()=>{
  const s=new Map(),c=new Set();const rows=[{parts:{head:[7000514,7000511,0]}}];
  collectEffects([{id:7000514,function_details:[{function_type:'StatAtk',function_value:1052,secret:'ignore'}]}],s,c);
@@ -63,7 +63,7 @@ test('collects live effect values without inferring labels or scaling and detect
  out=summarizeEffects(rows,s,c);assert.equal(out.state_effect_ids_resolved,0);assert.deepEqual(out.state_effect_ids_conflicting,[7000514]);
 });
 
-import {inspectEffectRows} from '../src/diagnostic-data.mjs';
+import {inspectEffectRows} from '../src/diagnostic-data-v017.mjs';
 test('effect diagnostics preserve numeric structure and redact sensitive fields',()=>{
  const schema=new Set(),samples=[];
  inspectEffectRows([{state_effect_id:7000503,functions:[{function_type:'StatAtk',value:1052,token:'secret-value',description:'free text'}],openid:1234}],schema,samples);
@@ -77,3 +77,5 @@ test('joins decimal-string effect IDs with numeric gear IDs from the live respon
  const out=summarizeEffects([{parts:{head:[7000814,7000712,0],arm:[7000814,0,0]}}],store,conflicts);
  assert.equal(out.state_effect_ids_resolved,2);assert.equal(out.state_effect_ids_expected,2);assert.equal(out.state_effect_mapped_slots,3);assert.equal(out.state_effect_mapping_complete,true);assert.deepEqual(out.state_effect_ids_missing,[]);assert.equal(store.get(7000814)[0].value,1393);assert.equal(store.get(7000814)[0].level,14);assert.equal(store.size,2);
 });
+
+test('health verifies the deployed effect decoder using a live-shaped fixture',async()=>{const r=await worker.fetch(req('/health'),env);const b=await r.json();assert.equal(b.effect_decoder_revision,'0.1.7-string-id');assert.equal(b.effect_decoder_selftest,true);});
