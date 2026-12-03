@@ -2,6 +2,8 @@ name = "nikke-private-api"
 main = "src/worker.mjs"
 compatibility_date = "2026-12-03"
 workers_dev = true
+preview_urls = false
+keep_vars = true
 
 # Dedicated private API KV; do not reuse the production namespace.
 [[kv_namespaces]]

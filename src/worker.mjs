@@ -1,5 +1,12 @@
 import core from './legacy-core.mjs';
-const VERSION = '0.1.1-preview';
+const VERSION = '0.1.2-preview';
+const REQUIRED_SESSION_SECRETS = Object.freeze([
+  'BLABLALINK_GAME_TOKEN','BLABLALINK_GAME_OPENID','BLABLALINK_GAME_UID',
+  'BLABLALINK_GAME_ADULT_STATUS','BLABLALINK_GAME_CHANNELID','BLABLALINK_GAME_GAMEID'
+]);
+function missingSessionSecrets(env) {
+  return REQUIRED_SESSION_SECRETS.filter(k=>typeof env[k]!=='string'||!env[k].trim());
+}
 const AREAS = new Set([81,82,83,84,85]);
 const reply = (body,status=200) => new Response(JSON.stringify(body),{
   status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
@@ -32,7 +39,7 @@ export function createWorker(upstream=core) {
     if(auth.length>512||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),secret))
       return reply({ok:false,error:'unauthorized'},401);
     const path=new URL(request.url).pathname;
-    if(path==='/health'&&request.method==='GET') return reply({ok:true,version:VERSION,mode:'preview',owner_configured:!!ownerURL(env)});
+    if(path==='/health'&&request.method==='GET') return reply({ok:true,version:VERSION,mode:'preview',owner_configured:!!ownerURL(env),session_secrets_missing:missingSessionSecrets(env)});
     if(!['/session-check','/sync-preview'].includes(path)) return reply({ok:false,error:'not_found'},404);
     if(request.method!=='POST') return reply({ok:false,error:'method_not_allowed'},405);
     const profile_url=ownerURL(env);

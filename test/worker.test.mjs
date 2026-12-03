@@ -41,3 +41,8 @@ test('diagnostics remain owner-only and cannot enable applying data',async()=>{
  const denied=await w.fetch(req('/sync-preview',{},'wrong'),env);assert.equal(denied.status,401);
  const r=await w.fetch(req('/sync-preview',{}),env);const b=await r.json();assert.equal(b.apply_allowed,false);assert.deepEqual(b.diagnostics.unknown_roster_codes,['1234']);
 });
+
+test('authenticated health reports missing secret names only',async()=>{
+ const r=await worker.fetch(req('/health'),{...env,BLABLALINK_GAME_TOKEN:'example-value-not-to-display'});
+ const b=await r.json();assert.equal(b.session_secrets_missing.length,5);assert.ok(!b.session_secrets_missing.includes('BLABLALINK_GAME_TOKEN'));assert.ok(!JSON.stringify(b).includes('example-value-not-to-display'));
+});
