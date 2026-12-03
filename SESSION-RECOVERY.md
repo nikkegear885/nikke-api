@@ -15,3 +15,8 @@ Cloudflare 공식 Wrangler의 secret bulk 명령을 사용하면 Secret 6개를 
 
 ## 검증
 갱신 후 /health의 필수 Secret 누락 여부 및 /session-check를 검사한다. 실제 sync-preview는 이후 한 번 확인한다. 자동 갱신이 가능한 기간과 수동 재로그인이 필요해지는 시점은 BlaBlaLink 세션 상태에 따라 달라지므로 영구 인증을 보장하지 않는다.
+
+## Local Windows PowerShell tool (optional)
+- `scripts/Update-PrivateSession.ps1` defaults to an offline self-test. `-Apply` uses Cloudflare's official `PATCH /accounts/{account_id}/workers/scripts/{script_name}/secrets-bulk` endpoint, with the worker name fixed to `nikke-private-api` and exactly six required secrets. It requires a user-provided appropriately scoped Cloudflare API token (not PRIVATE_API_KEY), account ID, six new same-session values, and explicit confirmation. No secrets are written to disk or printed. Do not use on a shared/untrusted PC or with clipboard history/sync enabled. It does not renew tokens automatically, and does not send values to a third-party service. Only use when recovery is actually needed. Verify active deployment and session afterward; a successful request alone does not guarantee active session validity.
+- Source: https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/secrets/methods/bulk_update/
+- Run the script without `-Apply` to test offline. Actual secret update remains untested and is intentionally deferred while the existing session works.

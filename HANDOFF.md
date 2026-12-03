@@ -67,3 +67,7 @@ try {
 - 다른 PC의 SecureString 붙여넣기 표시 문제가 있어 클립보드 입력으로 검사 성공. 단, Windows PowerShell 5.1에서는 Set-Clipboard -Value ""가 실패할 수 있으므로 비민감 문자열로 덮어쓴다. 클립보드 기록/동기화는 별도 관리. 비밀값을 공유하거나 기록하지 않는다.
 - 다음: 실제 게임 표본 대조, 인증 갱신 편의 기능 실사용 검증, 이후 테섭 연결. 미식별 5189 보류.
 - API의 기존 자동 세션 복구 로직은 유지한다. Cloudflare 공식 일괄 Secret 갱신 방식의 별도 안내를 SESSION-RECOVERY.md에 추가했다. 신규 API 엔드포인트, 추가 인증 정보 저장소 또는 서비스 설정은 변경하지 않았다.
+
+## 2026-12-04 — game value comparison completed
+- User confirmed the Rapi: Red Hood equipment values matched the actual game. Live option conversion and representative game comparison complete (596/596 slots converted; not every game screen manually checked).
+- Optional recovery helper `scripts/Update-PrivateSession.ps1` added; offline test only by default. Actual bulk update not performed because the session is healthy. No changes to API runtime, main site, or test site. Next: inspect test site integration, using owner-only preview and fail-closed import semantics.
