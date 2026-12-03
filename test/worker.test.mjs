@@ -46,3 +46,10 @@ test('authenticated health reports missing secret names only',async()=>{
  const r=await worker.fetch(req('/health'),{...env,BLABLALINK_GAME_TOKEN:'example-value-not-to-display'});
  const b=await r.json();assert.equal(b.session_secrets_missing.length,5);assert.ok(!b.session_secrets_missing.includes('BLABLALINK_GAME_TOKEN'));assert.ok(!JSON.stringify(b).includes('example-value-not-to-display'));
 });
+
+import {readOptionIds,summarizeOptionIds} from '../src/diagnostic-data.mjs';
+test('option IDs retain exact positions and distinguish zero from missing',()=>{
+ const p=readOptionIds({head_equip_option1_id:1001001,head_equip_option2_id:0,head_equip_option3_id:1009001,arm_equip_option1_id:-1});
+ assert.deepEqual(p.head,[1001001,0,1009001]);assert.deepEqual(p.arm,[null,null,null]);
+ const s=summarizeOptionIds([{name:'A',name_code:'1',parts:p}]);assert.equal(s.positive_option_slots,2);assert.equal(s.zero_option_slots,1);assert.equal(s.missing_option_slots,9);assert.deepEqual(s.distinct_positive_option_ids,[1001001,1009001]);
+});

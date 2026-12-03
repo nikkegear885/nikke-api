@@ -1,3 +1,4 @@
+import { readOptionIds, summarizeOptionIds, resourceCandidates } from './diagnostic-data.mjs';
 // GitHub Actions deploy test 2026-10-06
 const ALLOWED_ORIGIN = 'https://nikkegear885.github.io';
 const PROFILE_API = 'https://api.blablalink.com/api/ugc/direct/standalonesite/User/GetUserProfile';
@@ -912,6 +913,8 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
 
   let detailCount = 0;
   const schemaFields = new Set();
+  const optionSamples = [];
+  const unknownResources = [];
   const detailCodes = new Set();
   const duplicateDetailCodes = new Set();
   const expectedCodes = new Set(nameCodes.map(String));
@@ -995,6 +998,8 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
       }
       if(!code || seen.has(code)) continue;
       seen.add(code);
+      const optionIds = readOptionIds(char);
+      optionSamples.push({name_code:code,name:BUILTIN_NAME_CODES[code]||null,parts:optionIds});
 
       const name = String(BUILTIN_NAME_CODES[code] || '').trim();
       if(!name){
@@ -1009,7 +1014,8 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
         parts[part] = {
           corporation_type:getRawCorp(char,slot),
           tier:(equipTier===undefined||equipTier===null||equipTier==='') ? null : Number(equipTier),
-          level:(equipLevel===undefined||equipLevel===null||equipLevel==='') ? null : Number(equipLevel)
+          level:(equipLevel===undefined||equipLevel===null||equipLevel==='') ? null : Number(equipLevel),
+          raw_option_ids:optionIds[slot]
         };
       }
       const gradeRaw = char?.grade;
@@ -1043,6 +1049,11 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
           .filter(row=>row && row.name_code!=null && row.resource_id!=null)
           .map(row=>[String(row.name_code),Number(row.resource_id)])
       );
+      for(const code of expectedCodes){
+        if(BUILTIN_NAME_CODES[code])continue;
+        const id=resourceByCode.get(code);
+        if(Number.isSafeInteger(id)&&id>0)unknownResources.push({name_code:code,resource_id:id,candidate_names:resourceCandidates(id)});
+      }
       for(const update of updates){
         const resourceId = resourceByCode.get(String(update.name_code));
         if(Number.isFinite(resourceId)){
@@ -1082,7 +1093,9 @@ async function syncPublicNikkeProfile(profileUrl, env, requestedAreaInput){
       missing_detail_codes:[...expectedCodes].filter(code=>!detailCodes.has(code)),
       unexpected_detail_codes:[...detailCodes].filter(code=>!expectedCodes.has(code)),
       duplicate_detail_codes:[...duplicateDetailCodes],
-      equipment_schema_fields:[...schemaFields].sort()
+      equipment_schema_fields:[...schemaFields].sort(),
+      unknown_resource_candidates:unknownResources,
+      ...summarizeOptionIds(optionSamples)
     },
     detail_count:detailCount,
     skill_data_count:updates.filter(item=>[item.skill1,item.skill2,item.burstSkill].some(value=>value!==null)).length,
