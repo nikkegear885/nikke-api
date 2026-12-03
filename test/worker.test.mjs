@@ -115,3 +115,12 @@ test('public connection assets are static, isolated, and do not expose owner cre
  assert.equal((await worker.fetch(new Request('https://example.test/connect',{method:'POST'}),env)).status,405);
  assert.equal((await worker.fetch(new Request('https://example.test/sync-preview',{method:'POST',body:'{}'}),env)).status,401);
 });
+
+import {localPartialApplyEligible} from '../src/worker.mjs';
+test('only complete JP data can authorize explicit local partial update; full apply remains disabled',()=>{
+ const make=()=>({ok:true,area_id:81,character_count:2,detail_count:2,updates:[{name:'A'}],ownedNames:['A'],unresolved:[{name_code:'5189'}],diagnostics:{effect_decoder_revision:'0.1.8-overload-preview',overload_conversion_complete:true,overload_missing_slots:0,overload_unresolved_slots:0,roster_unique_code_count:2,detail_unique_code_count:2,overload_decoded_slots:8,overload_empty_slots:16,unknown_roster_codes:['5189'],overload_unresolved_ids:[],missing_detail_codes:[],unexpected_detail_codes:[],duplicate_detail_codes:[],state_effect_ids_missing:[],state_effect_ids_conflicting:[]}});
+ assert.equal(localPartialApplyEligible(make()),true);
+ for(const edit of [p=>p.area_id=83,p=>p.diagnostics.overload_conversion_complete=false,p=>p.diagnostics.overload_missing_slots=1,p=>p.diagnostics.duplicate_detail_codes=['1'],p=>p.diagnostics.unknown_roster_codes=[],p=>p.updates=[],p=>p.diagnostics.overload_decoded_slots=1]){
+  const p=make();edit(p);assert.equal(localPartialApplyEligible(p),false);
+ }
+});

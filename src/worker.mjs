@@ -1,7 +1,7 @@
 import core from './legacy-core-v018.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';
-const VERSION = '0.1.9-preview';
+const VERSION = '0.2.0-preview';
 const REQUIRED_SESSION_SECRETS = Object.freeze([
   'BLABLALINK_GAME_TOKEN','BLABLALINK_GAME_OPENID','BLABLALINK_GAME_UID',
   'BLABLALINK_GAME_ADULT_STATUS','BLABLALINK_GAME_CHANNELID','BLABLALINK_GAME_GAMEID'
@@ -31,6 +31,21 @@ function ownerURL(env) {
     clean.searchParams.set('openid',id);
     return clean.href;
   } catch {return null;}
+}
+// Only the verified JP owner response may be used for an explicit local partial update.
+export function localPartialApplyEligible(data){
+ const d=data?.diagnostics, count=data?.character_count;
+ if(data?.ok!==true||data.area_id!==81||!Number.isSafeInteger(count)||count<=0||data.detail_count!==count||
+   !d||d.effect_decoder_revision!==EFFECT_DECODER_REVISION||d.overload_conversion_complete!==true||
+   d.overload_missing_slots!==0||d.overload_unresolved_slots!==0||d.roster_unique_code_count!==count||d.detail_unique_code_count!==count||
+   !Number.isSafeInteger(d.overload_decoded_slots)||!Number.isSafeInteger(d.overload_empty_slots)||
+   d.overload_decoded_slots<0||d.overload_empty_slots<0||d.overload_decoded_slots+d.overload_empty_slots!==count*12||
+   !Array.isArray(data.updates)||!Array.isArray(data.ownedNames)||!Array.isArray(data.unresolved)||
+   !Array.isArray(d.unknown_roster_codes)||data.updates.length===0||data.updates.length+data.unresolved.length!==count||
+   data.ownedNames.length!==data.updates.length||new Set(data.ownedNames).size!==data.ownedNames.length)return false;
+ if(!['overload_unresolved_ids','missing_detail_codes','unexpected_detail_codes','duplicate_detail_codes','state_effect_ids_missing','state_effect_ids_conflicting'].every(k=>Array.isArray(d[k])&&d[k].length===0))return false;
+ const ids=new Set(data.unresolved.map(u=>u?.name_code));
+ return ids.size===data.unresolved.length&&d.unknown_roster_codes.length===ids.size&&d.unknown_roster_codes.every(k=>ids.has(k));
 }
 export function createWorker(upstream=core) {
   return {async fetch(request,env) {
@@ -77,10 +92,11 @@ export function createWorker(upstream=core) {
       if(path==='/session-check') return reply({ok:true,session_valid:true,checked_area:data.checked_area});
       if(upstream===core && (!effectDecoderSelfTest() || data.diagnostics?.effect_decoder_revision!==EFFECT_DECODER_REVISION || !Number.isSafeInteger(data.diagnostics?.state_effect_ids_expected) || typeof data.diagnostics?.overload_conversion_complete!=='boolean')) return reply({ok:false,error:'decoder_version_mismatch'},503);
       const updates=Array.isArray(data.updates)?data.updates:[];
-      // Never advertise verified overload options or allow a write/import in this version.
+      // Full roster import remains disabled; partial local update requires a separate explicit UI confirmation.
       const owned=Array.isArray(data.ownedNames)?data.ownedNames:[];
       const count=Number(data.character_count);
-      return reply({ok:true,preview_only:true,apply_allowed:false,overload_options_verified:false,
+      return reply({ok:true,api_version:VERSION,preview_only:true,apply_allowed:false,overload_options_verified:false,
+        local_partial_apply_allowed:upstream===core&&localPartialApplyEligible(data),
         roster_complete:Number.isInteger(count)&&count>0&&owned.length===count&&new Set(owned).size===count,
         area_id:data.area_id,character_count:data.character_count,detail_count:data.detail_count,
         ownedNames:owned,updates,unresolved:Array.isArray(data.unresolved)?data.unresolved:[],
