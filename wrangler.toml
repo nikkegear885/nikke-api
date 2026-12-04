@@ -10,7 +10,10 @@ keep_vars = true
 binding = "SERVICE_SESSION_KV"
 id = "f07b8e6e82b740dfbd4a632a9e2556a4"
 
-# No cron until live session verification.
+# Daily 03:00 KST. Handler performs no upstream requests unless explicit
+# PUBLIC_SERVICE_AUTO_VERIFY=true and dedicated consenting controls are configured.
+[triggers]
+crons = ["0 18 * * *"]
 
 # Anonymous beta, bounded per IP and per Cloudflare location. Not a global hard cap.
 [[ratelimits]]
