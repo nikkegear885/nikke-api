@@ -55,7 +55,11 @@ export function createPublicHandler(eligible,lookup=anonymousPublicPreview){
   }catch(e){
    if(e?.sync_type==='multiple_rosters')return reply({ok:false,error:'multiple_rosters',candidates:(Array.isArray(e.candidates)?e.candidates:[]).filter(x=>AREAS.has(x.area_id)&&Number.isInteger(x.character_count)).map(x=>({area_id:x.area_id,character_count:x.character_count}))},409);
    // Do not forward upstream messages, profile identifiers, raw diagnostics or private data.
-   return reply({ok:false,error:['upstream_network_error','upstream_invalid_response'].includes(e?.sync_type)?'upstream_unavailable':'public_access_unverified'},403);
+   const type=e?.sync_type;
+   const checks=(Array.isArray(e?.areas_checked)?e.areas_checked:[]).slice(0,5).filter(x=>AREAS.has(x?.area_id)).map(x=>({area_id:x.area_id,http_status:Number.isInteger(x.http_status)?x.http_status:null,code:Number.isSafeInteger(x.code)?x.code:null}));
+   const authRequired=type==='service_session_expired'||checks.some(x=>x.http_status===401||x.code===300001);
+   const error=authRequired?'official_auth_required':['upstream_network_error','upstream_invalid_response'].includes(type)?'upstream_unavailable':type==='no_public_roster'||type==='selected_area_roster_missing'?'public_roster_unavailable':type==='details_api_error'?'public_details_unavailable':'public_access_unverified';
+   return reply({ok:false,error,checks,...(type==='details_api_error'&&Number.isSafeInteger(e.code)?{detail_code:e.code}:{})},403);
   }
  };
 }

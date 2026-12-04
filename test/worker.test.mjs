@@ -150,3 +150,10 @@ test('public upstream token rejection never uses cookies or attempts credential 
  await assert.rejects(()=>anonymousPublicPreview(publicURL,81));assert.equal(calls,2);
  }finally{globalThis.fetch=original;}
 });
+
+test('public diagnostics distinguish authentication rejection and roster absence without exposing messages',async()=>{
+ const w=createWorker(stub,async()=>{const e=new Error('private upstream text');e.sync_type='service_session_expired';e.areas_checked=[{area_id:81,http_status:200,code:300001,msg:'secret'}];throw e;});
+ const r=await w.fetch(pubreq({profile_url:publicURL,area_id:81}),betaEnv);const p=await r.json();assert.equal(p.error,'official_auth_required');assert.deepEqual(p.checks,[{area_id:81,http_status:200,code:300001}]);assert.ok(!JSON.stringify(p).includes('secret'));
+ const other=createWorker(stub,async()=>{const e=new Error('private');e.sync_type='selected_area_roster_missing';e.areas_checked=[{area_id:81,http_status:200,code:0,msg:'private'}];throw e;});
+ const p2=await (await other.fetch(pubreq({profile_url:publicURL,area_id:81}),betaEnv)).json();assert.equal(p2.error,'public_roster_unavailable');assert.ok(!JSON.stringify(p2).includes('private'));
+});
