@@ -1,14 +1,14 @@
-name = "nikke-private-api"
+name = "nikke-private-api-session-test"
 main = "src/worker.mjs"
 compatibility_date = "2026-12-03"
 workers_dev = true
 preview_urls = false
-keep_vars = true
+keep_vars = false
 
 # Dedicated private API KV; do not reuse the production namespace.
 [[kv_namespaces]]
 binding = "SERVICE_SESSION_KV"
-id = "f07b8e6e82b740dfbd4a632a9e2556a4"
+id = "REPLACE_WITH_ISOLATED_TEST_KV_ID"
 
 # Daily 03:00 KST. Handler performs no upstream requests unless explicit
 # PUBLIC_SERVICE_AUTO_VERIFY=true and dedicated consenting controls are configured.
@@ -18,14 +18,14 @@ crons = ["0 18 * * *"]
 # Anonymous beta, bounded per IP and per Cloudflare location. Not a global hard cap.
 [[ratelimits]]
 name = "PUBLIC_SYNC_LIMITER"
-namespace_id = "2026120401"
+namespace_id = "2026120403"
 [ratelimits.simple]
 limit = 3
 period = 60
 
 [[ratelimits]]
 name = "PUBLIC_SYNC_GLOBAL_LIMITER"
-namespace_id = "2026120402"
+namespace_id = "2026120404"
 [ratelimits.simple]
 limit = 12
 period = 60
@@ -33,5 +33,7 @@ period = 60
 # Temporary owner-confirmed public pilot; never authorizes a different profile or region.
 [vars]
 PUBLIC_OWNER_PILOT_ENABLED = "false"
-PUBLIC_SERVICE_ENABLED = "true"
+PUBLIC_SERVICE_ENABLED = "false"
+PUBLIC_SERVICE_AUTO_VERIFY = "false"
+SESSION_SEED_LOGIN_MODE = "true"
 PUBLIC_OWNER_PILOT_UNTIL = "2026-12-05T00:00:00+09:00"
