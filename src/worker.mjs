@@ -1,4 +1,4 @@
-import core from './legacy-core-v025.mjs';
+import core,{publicCatalogInfo} from './legacy-core-v025.mjs';
 import {createPublicHandler} from './public-sync-v025.mjs';
 import {createPublicService} from './public-service-v025.mjs';
 import {adminAsset} from './public-service-admin-v024.mjs';
@@ -67,6 +67,8 @@ export function createWorker(upstream=core,publicLookup=undefined) {
     async fetch(request,env) {
     const path=new URL(request.url).pathname;
     if(path==='/public-sync-preview')return publicHandler(request,env);
+    // No player data, credentials, session state, or external requests.
+    if(path==='/catalog-version')return request.method==='GET'?reply({ok:true,...publicCatalogInfo()}):reply({ok:false,error:'method_not_allowed'},405);
     const asset=connectionAsset(path,request.method)||adminAsset(path,request.method);
     if(asset)return asset;
     // No public CORS, no public diagnostic route, no browser-embedded secret.
