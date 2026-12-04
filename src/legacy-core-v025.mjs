@@ -420,17 +420,25 @@ function makeServiceSessionFromSecrets(env){
 }
 
 const seedLoginMode=env=>env?.SESSION_SEED_LOGIN_MODE==='true';
+const serviceSessionKey=env=>SERVICE_SESSION_KV_KEY+(seedLoginMode(env)?':seed-v2':'');
 const seedLoginExpiry=env=>{
-  const expiry=Number(env?.BLABLALINK_GAME_EXPIRE_TIME);
+  const expiry=Number(env?.BLABLALINK_LOGIN_SEED_EXPIRES);
   if(!Number.isSafeInteger(expiry)||expiry<=Math.floor(Date.now()/1000)){
     const e=new Error('Original login credentials have expired or the actual expiry is missing.');
     e.sync_type='service_session_relogin_required';e.status=503;throw e;
   }
   return expiry;
 };
+const seedLoginSource=env=>{
+  const source=makeServiceSessionFromSecrets(env);
+  const original=String(env?.BLABLALINK_LOGIN_SEED_TOKEN||'').trim();
+  const match=String(env?.BLABLALINK_LOGIN_SEED_OPENID||'').trim()===source.gameOpenId&&String(env?.BLABLALINK_LOGIN_SEED_UID||'').trim()===source.gameUid&&String(env?.BLABLALINK_LOGIN_SEED_CHANNELID||'').trim()===source.gameChannelId;
+  if(!original||!match){const e=new Error('Original login seed is absent or belongs to a different account.');e.sync_type='service_session_relogin_required';e.status=503;throw e;}
+  return {...source,gameToken:original};
+};
 async function getSeedSecretFingerprint(env){
   const fields=SERVICE_SESSION_FIELDS.map(([,secret]) => String(env?.[secret] || '').trim());
-  if(seedLoginMode(env))fields.push('seed-login-v1',String(env?.BLABLALINK_GAME_EXPIRE_TIME||''));
+  if(seedLoginMode(env))fields.push('seed-login-v2',...['TOKEN','EXPIRES','OPENID','UID','CHANNELID'].map(k=>String(env?.['BLABLALINK_LOGIN_SEED_'+k]||'').trim()));
   const values = JSON.stringify(fields);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(values));
   return Array.from(new Uint8Array(digest)).map(value => value.toString(16).padStart(2,'0')).join('');
@@ -445,7 +453,7 @@ export async function getServiceSession(env){
   }
   let saved = null;
   try{
-    saved = await env.SERVICE_SESSION_KV.get(SERVICE_SESSION_KV_KEY, {type:'json'});
+    saved = await env.SERVICE_SESSION_KV.get(serviceSessionKey(env), {type:'json'});
   }catch(e){
     const err = new Error('서비스 세션 저장소를 읽지 못했습니다.');
     err.sync_type = 'service_session_storage_error';
@@ -469,7 +477,7 @@ export async function getServiceSession(env){
   // Obtain an actual server session first; only returned session cookies enter KV.
   if(seedLoginMode(env))return renewServiceSession(env,initial);
   try{
-    await env.SERVICE_SESSION_KV.put(SERVICE_SESSION_KV_KEY, JSON.stringify(initial));
+    await env.SERVICE_SESSION_KV.put(serviceSessionKey(env), JSON.stringify(initial));
   }catch(e){
     const err = new Error('초기 서비스 세션을 저장하지 못했습니다.');
     err.sync_type = 'service_session_storage_error';
@@ -517,7 +525,7 @@ export async function renewServiceSession(env,current){
 }
 async function loginServiceSession(env, current){
   const useSeed=seedLoginMode(env);
-  const source=useSeed?makeServiceSessionFromSecrets(env):current;
+  const source=useSeed?seedLoginSource(env):current;
   const expireAt = useSeed?seedLoginExpiry(env):Math.floor(Date.now()/1000) + 29*24*60*60;
   const cookieValues = {
     game_token:current.gameToken,
@@ -591,6 +599,9 @@ async function loginServiceSession(env, current){
     gameUserName:updatedCookies.game_user_name || current.gameUserName,
     gameAdultStatus:updatedCookies.game_adult_status || current.gameAdultStatus
   };
+  if(useSeed&&((updatedCookies.game_openid&&updatedCookies.game_openid!==source.gameOpenId)||(updatedCookies.game_uid&&updatedCookies.game_uid!==source.gameUid))){
+    const err=new Error('Returned session identity does not match the configured login seed.');err.sync_type='service_session_refresh_rejected';err.status=503;throw err;
+  }
   if(!updatedCookies.game_token){
     const err = new Error('BlaBlaLink 갱신 API가 새 game_token 쿠키를 반환하지 않았습니다.');
     err.sync_type = 'service_session_refresh_no_cookie';
@@ -599,7 +610,7 @@ async function loginServiceSession(env, current){
   }
 
   try{
-    await env.SERVICE_SESSION_KV.put(SERVICE_SESSION_KV_KEY, JSON.stringify(next));
+    await env.SERVICE_SESSION_KV.put(serviceSessionKey(env), JSON.stringify(next));
   }catch(e){
     const err = new Error('갱신된 서비스 세션을 저장하지 못했습니다.');
     err.sync_type = 'service_session_storage_error';
