@@ -75,3 +75,58 @@ test('admin status route requires bearer and exposes no viewer or control identi
  const k='public-viewer-v1:verified',mark=JSON.parse(data.get(k));mark.expires=Date.now()-1;data.set(k,JSON.stringify(mark));
  assert.equal((await (await get()).json()).state,'expired');
 });
+
+function autoFixture(){
+ const f=fixture();
+ Object.assign(f.env,{PUBLIC_SERVICE_ENABLED:'true',PUBLIC_SERVICE_AUTO_VERIFY:'true',PUBLIC_SERVICE_CONTROL_PUBLIC_URL:url(123456789),PUBLIC_SERVICE_CONTROL_PRIVATE_URL:url(345678901),PUBLIC_SERVICE_CONTROL_AREA:'81'});
+ return f;
+}
+test('automatic proof is opt-in, requires distinct controls, and never uses old manual proof',async()=>{
+ const {env}=autoFixture();let calls=0;
+ const s=createPublicService({check:async()=>{calls++;return {state:'public',code:0};},lookup:async()=>{throw Error('must not lookup');}});
+ assert.deepEqual(await s.autoVerify({...env,PUBLIC_SERVICE_AUTO_VERIFY:'false'}),{ok:false,state:'disabled'});
+ await assert.rejects(()=>s.autoVerify({...env,PUBLIC_SERVICE_CONTROL_PRIVATE_URL:env.PUBLIC_SERVICE_CONTROL_PUBLIC_URL}),{sync_type:'auto_controls_not_configured'});
+ await assert.rejects(()=>s.autoVerify({...env,PUBLIC_SERVICE_CONTROL_PRIVATE_URL:env.PUBLIC_SERVICE_PROFILE_URL}),{sync_type:'auto_controls_not_configured'});
+ await assert.rejects(()=>s.lookup(url(456789012),81,env),{sync_type:'public_service_unverified'});
+ await assert.rejects(()=>s.verify({},env),{sync_type:'auto_verification_enabled'});assert.equal(calls,0);
+});
+test('automatic proof renews only after actual public and private controls pass',async()=>{
+ const {env,data}=autoFixture();let open=true,closed=true;let calls=[],lookups=0;
+ const s=createPublicService({check:async(u,isolated,area)=>{
+  calls.push(u);assert.equal(area,81);assert.equal(isolated.BLABLALINK_GAME_OPENID,'viewer-open');
+  return u===env.PUBLIC_SERVICE_CONTROL_PRIVATE_URL?(closed?{state:'private',code:1301002}:{state:'public',code:0}):(open?{state:'public',code:0}:{state:'private',code:1301002});
+ },lookup:async()=>{lookups++;return {ok:true};}});
+ assert.deepEqual(await s.autoVerify(env),{ok:true,state:'verified'});
+ assert.deepEqual(calls,[env.PUBLIC_SERVICE_CONTROL_PRIVATE_URL,env.PUBLIC_SERVICE_CONTROL_PUBLIC_URL]);
+ const key='public-viewer-v1:auto-verified',old=JSON.parse(data.get(key));assert.ok(old.expires>Date.now()+6*86400000);
+ let st=await s.status(env);assert.equal(st.automatic,true);assert.equal(st.last_check_state,'verified');assert.ok(st.expires_at);
+ const other=url(456789012);await s.lookup(other,81,env);assert.equal(lookups,1);
+ await assert.rejects(()=>s.lookup(env.PUBLIC_SERVICE_CONTROL_PRIVATE_URL,81,env),{sync_type:'private_roster'});
+ await assert.rejects(()=>s.lookup(other,81,{...env,PUBLIC_SERVICE_CONTROL_AREA:'83'}),{sync_type:'public_service_unverified'});
+ await assert.rejects(()=>s.lookup(other,81,{...env,PUBLIC_BLABLALINK_GAME_TOKEN:'changed'}),{sync_type:'public_service_unverified'});
+ old.expires=Date.now()-1;data.set(key,JSON.stringify(old));await assert.rejects(()=>s.lookup(other,81,env),{sync_type:'public_service_unverified'});
+ assert.equal((await s.autoVerify(env)).ok,true);
+ open=false;assert.deepEqual(await s.autoVerify(env),{ok:false,state:'public_control_failed'});
+ await assert.rejects(()=>s.lookup(other,81,env),{sync_type:'public_service_unverified'});
+ open=true;assert.equal((await s.autoVerify(env)).ok,true);
+ closed=false;calls=[];assert.deepEqual(await s.autoVerify(env),{ok:false,state:'private_control_failed'});
+ assert.equal(calls.length,1);await assert.rejects(()=>s.lookup(other,81,env),{sync_type:'public_service_unverified'});
+ st=await s.status(env);assert.equal(st.last_check_state,'private_control_failed');assert.equal(st.expires_at,null);assert.equal(lookups,1);
+});
+test('automatic control authentication failure revokes proof rather than extending it',async()=>{
+ const {env}=autoFixture();let failed=false;
+ const s=createPublicService({check:async(u)=>{if(failed)throw Object.assign(Error('not exposed'),{sync_type:'service_session_relogin_required'});return u===env.PUBLIC_SERVICE_CONTROL_PRIVATE_URL?{state:'private',code:1303002}:{state:'public',code:0};}});
+ assert.equal((await s.autoVerify(env)).ok,true);failed=true;
+ assert.deepEqual(await s.autoVerify(env),{ok:false,state:'relogin_required'});assert.equal((await s.status(env)).last_check_state,'relogin_required');
+ await assert.rejects(()=>s.lookup(url(456789012),81,env),{sync_type:'public_service_unverified'});
+});
+test('automatic admin route rejects public calls and caller supplied control profiles; disabled schedule is no-op',async()=>{
+ const {env}=autoFixture();env.PRIVATE_API_KEY='test-only-key-abcdefghijklmnopqrstuvwxyz';env.PUBLIC_SERVICE_AUTO_VERIFY='false';
+ const w=createWorker(),endpoint='https://example.test/public-service-auto-check';
+ assert.equal((await w.fetch(new Request(endpoint,{method:'POST'}),env)).status,401);
+ const headers={Authorization:'Bearer '+env.PRIVATE_API_KEY};
+ assert.equal((await w.fetch(new Request(endpoint,{headers}),env)).status,405);
+ assert.equal((await w.fetch(new Request(endpoint,{method:'POST',headers,body:'{}'}),env)).status,400);
+ const a=await w.fetch(new Request(endpoint,{method:'POST',headers}),env);assert.equal(a.status,422);assert.deepEqual(await a.json(),{ok:false,state:'disabled'});
+ await w.scheduled({},env,{waitUntil(){assert.fail('disabled cron must not start');}});
+});
