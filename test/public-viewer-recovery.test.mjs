@@ -60,3 +60,18 @@ test('expired public proof blocks lookup even if viewer session exists',async()=
  const k='public-viewer-v1:verified';const mark=JSON.parse(data.get(k));mark.expires=Date.now()-1;data.set(k,JSON.stringify(mark));
  await assert.rejects(()=>s.lookup(url(123456789),81,env),{sync_type:'public_service_unverified'});assert.equal(calls,0);
 });
+
+import {createWorker} from '../src/worker.mjs';
+test('admin status route requires bearer and exposes no viewer or control identifiers',async()=>{
+ const {env,data}=fixture();env.PRIVATE_API_KEY='test-only-key-abcdefghijklmnopqrstuvwxyz';env.PUBLIC_SERVICE_ENABLED='true';
+ const s=createPublicService({check:async u=>u===url(345678901)?{state:'private',code:1301002}:{state:'public',code:0}});
+ const w=createWorker();const endpoint='https://example.test/public-service-status';
+ assert.equal((await w.fetch(new Request(endpoint),env)).status,401);
+ const get=()=>w.fetch(new Request(endpoint,{headers:{Authorization:'Bearer '+env.PRIVATE_API_KEY}}),env);
+ assert.equal((await (await get()).json()).state,'verification_required');
+ await s.verify({public_profile_url:url(123456789),private_profile_url:url(345678901),area_id:81},env);
+ const result=await get(),b=await result.json();assert.equal(b.state,'verified');assert.ok(Date.parse(b.expires_at)>Date.now());assert.equal(result.headers.get('Cache-Control'),'no-store');
+ for(const v of ['viewer-old','viewer-open','viewer-uid','fingerprint','123456789','234567890',env.PRIVATE_API_KEY])assert.ok(!JSON.stringify(b).includes(v));
+ const k='public-viewer-v1:verified',mark=JSON.parse(data.get(k));mark.expires=Date.now()-1;data.set(k,JSON.stringify(mark));
+ assert.equal((await (await get()).json()).state,'expired');
+});
