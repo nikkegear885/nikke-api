@@ -6,6 +6,11 @@ const FIELDS=['GAME_TOKEN','GAME_OPENID','GAME_UID','GAME_ADULT_STATUS','GAME_CH
 const PREFIX='public-viewer-v1:';
 const MARK=PREFIX+'verified';
 const CONTROL=PREFIX+'control';
+const AUTO_MARK=PREFIX+'auto-verified';
+const AUTO_LAST=PREFIX+'auto-last-check';
+const PROOF_TTL=7*86400;
+const autoEnabled=env=>env.PUBLIC_SERVICE_AUTO_VERIFY==='true';
+
 const error=type=>Object.assign(new Error(type),{sync_type:type,status:503});
 export function publicServiceEnv(env){
  const viewer=normalizePublicURL(env?.PUBLIC_SERVICE_PROFILE_URL),owner=normalizePublicURL(env?.OWNER_PROFILE_URL);
@@ -20,9 +25,26 @@ async function fingerprint(s){
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 }
 function validTarget(url,s){return !!url&&url!==s.viewer;}
+function autoControls(env,s){
+ const a=normalizePublicURL(env.PUBLIC_SERVICE_CONTROL_PUBLIC_URL),b=normalizePublicURL(env.PUBLIC_SERVICE_CONTROL_PRIVATE_URL);
+ const area=Number(env.PUBLIC_SERVICE_CONTROL_AREA);
+ if(!validTarget(a,s)||!validTarget(b,s)||a===b||![81,82,83,84,85].includes(area))throw error('auto_controls_not_configured');
+ return {a,b,area};
+}
+async function autoFingerprint(s,c){
+ const raw=JSON.stringify([await fingerprint(s),c.a,c.b,c.area]);
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+ return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+}
+function proofValid(mark,fp){
+ return mark?.verified===true&&mark.fingerprint===fp&&Number.isSafeInteger(mark.expires)&&mark.expires>Date.now();
+}
+
 export function createPublicService({lookup=servicePublicPreview,check=serviceRosterCheck}={}){
  return {
   async verify(input,env){
+   if(autoEnabled(env))throw error('auto_verification_enabled');
+
    const s=publicServiceEnv(env);
    if(input?.phase!==undefined){
     const url=normalizePublicURL(input.profile_url),area=input.area_id,phase=input.phase;
@@ -50,23 +72,63 @@ export function createPublicService({lookup=servicePublicPreview,check=serviceRo
    if(verified)await env.SERVICE_SESSION_KV.put(MARK,JSON.stringify({verified:true,fingerprint:await fingerprint(s),expires:Date.now()+7*86400000}),{expirationTtl:7*86400});
    return {ok:verified,public_state:open.state,public_code:open.code,private_state:closed.state,private_code:closed.code};
   },
+  async autoVerify(env){
+   if(env.PUBLIC_SERVICE_ENABLED!=='true'||!autoEnabled(env))return {ok:false,state:'disabled'};
+   const s=publicServiceEnv(env),controls=autoControls(env,s),fp=await autoFingerprint(s,controls);
+   const kv=env.SERVICE_SESSION_KV;
+   // Revoke before every actual test, including on network/auth failure.
+   // No cached proof is extended without both current upstream outcomes.
+   await kv.put(AUTO_MARK,JSON.stringify({verified:false,fingerprint:fp}));
+   let state='check_failed';
+   try{
+    const closed=await check(controls.b,s.env,controls.area);
+    if(closed.state!=='private'||![1301002,1303002].includes(closed.code)){
+     state='private_control_failed';
+    }else{
+     const open=await check(controls.a,s.env,controls.area);
+     if(open.state!=='public'||open.code!==0)state='public_control_failed';
+     else{
+      const expires=Date.now()+PROOF_TTL*1000;
+      await kv.put(AUTO_MARK,JSON.stringify({verified:true,fingerprint:fp,expires}),{expirationTtl:PROOF_TTL});
+      state='verified';
+     }
+    }
+   }catch(e){
+    state=e?.sync_type==='service_session_relogin_required'?'relogin_required':'check_failed';
+   }
+   await kv.put(AUTO_LAST,JSON.stringify({state,checked_at:new Date().toISOString(),fingerprint:fp}));
+   return {ok:state==='verified',state};
+  },
   async status(env){
    let s;
    try{s=publicServiceEnv(env);}catch(e){return {ok:true,enabled:env.PUBLIC_SERVICE_ENABLED==='true',state:e.sync_type==='public_service_not_separate'?'not_separate':'not_configured',expires_at:null};}
    const enabled=env.PUBLIC_SERVICE_ENABLED==='true';
    if(!enabled)return {ok:true,enabled,state:'disabled',expires_at:null};
-   const mark=await env.SERVICE_SESSION_KV.get(MARK,{type:'json'});
-   const validExpiry=Number.isSafeInteger(mark?.expires)&&mark.expires>0;
-   const same=mark?.verified===true&&mark.fingerprint===await fingerprint(s);
-   const state=!same?'verification_required':!validExpiry||mark.expires<=Date.now()?'expired':'verified';
-   return {ok:true,enabled,state,expires_at:state==='verified'?new Date(mark.expires).toISOString():null};
+   const automatic=autoEnabled(env);
+   let fp;
+   try{fp=automatic?await autoFingerprint(s,autoControls(env,s)):await fingerprint(s);}
+   catch{return {ok:true,enabled,state:'auto_controls_not_configured',expires_at:null,automatic};}
+   const mark=await env.SERVICE_SESSION_KV.get(automatic?AUTO_MARK:MARK,{type:'json'});
+   const same=mark?.verified===true&&mark.fingerprint===fp;
+   const state=!same?'verification_required':!proofValid(mark,fp)?'expired':'verified';
+   const last=automatic?await env.SERVICE_SESSION_KV.get(AUTO_LAST,{type:'json'}):null;
+   const safeLast=last?.fingerprint===fp&&['verified','private_control_failed','public_control_failed','check_failed','relogin_required'].includes(last.state)&&Number.isFinite(Date.parse(last.checked_at));
+   return {ok:true,enabled,state,expires_at:state==='verified'?new Date(mark.expires).toISOString():null,automatic,...(safeLast?{last_check_state:last.state,last_checked_at:last.checked_at}:{})};
   },
   async lookup(url,area,env){
    const s=publicServiceEnv(env);
    if(!validTarget(url,s))throw error('public_viewer_self_blocked');
-   const mark=await env.SERVICE_SESSION_KV.get(MARK,{type:'json'});
-   if(!mark?.verified||mark.expires<=Date.now()||mark.fingerprint!==await fingerprint(s))throw error('public_service_unverified');
-   return lookup(url,s.env,area);
+   const automatic=autoEnabled(env);
+   let fp;
+   try{fp=automatic?await autoFingerprint(s,autoControls(env,s)):await fingerprint(s);}
+   catch{throw error('public_service_unverified');}
+   const key=automatic?AUTO_MARK:MARK;
+   const mark=await env.SERVICE_SESSION_KV.get(key,{type:'json'});
+   if(!proofValid(mark,fp))throw error('public_service_unverified');
+   const result=await lookup(url,s.env,area);
+   // Recheck proof after upstream data collection; a concurrent verification may have revoked it.
+   if(!proofValid(await env.SERVICE_SESSION_KV.get(key,{type:'json'}),fp))throw error('public_service_unverified');
+   return result;
   }
  };
 }
