@@ -1,6 +1,6 @@
 import core,{publicCatalogInfo} from './legacy-core-v025.mjs';
 import {createPublicHandler} from './public-sync-v025.mjs';
-import {createPublicService} from './public-service-v025.mjs';
+import {createPublicService,seedReadiness} from './public-service-v025.mjs';
 import {adminAsset} from './public-service-admin-v024.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';
@@ -81,6 +81,10 @@ export function createWorker(upstream=core,publicLookup=undefined) {
     if(path==='/public-service-status'){
       if(request.method!=='GET')return reply({ok:false,error:'method_not_allowed'},405);
       try{return reply(await service.status(env));}catch{return reply({ok:false,error:'public_service_status_unavailable'},503);}
+    }
+    if(path==='/public-service-seed-status'){
+      if(request.method!=='GET')return reply({ok:false,error:'method_not_allowed'},405);
+      return reply({ok:true,...seedReadiness(env)});
     }
     if(path==='/public-service-auto-check'){
       if(request.method!=='POST')return reply({ok:false,error:'method_not_allowed'},405);
