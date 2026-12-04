@@ -130,3 +130,14 @@ test('automatic admin route rejects public calls and caller supplied control pro
  const a=await w.fetch(new Request(endpoint,{method:'POST',headers}),env);assert.equal(a.status,422);assert.deepEqual(await a.json(),{ok:false,state:'disabled'});
  await w.scheduled({},env,{waitUntil(){assert.fail('disabled cron must not start');}});
 });
+
+test('enabled scheduled verification checks only the two fixed control rosters and stores a valid proof',async t=>{
+ const {env}=autoFixture();env.PRIVATE_API_KEY='test-only-key-abcdefghijklmnopqrstuvwxyz';
+ const m=mock(t,[{path:roster,token:'viewer-old',body:{code:1301002}},
+  {path:roster,token:'viewer-old',body:{code:0,data:{characters:[{name_code:3001}]}}}]);
+ const w=createWorker();let pending;
+ await w.scheduled({},env,{waitUntil(p){pending=p;}});
+ assert.ok(pending);await pending;m.done();
+ const r=await w.fetch(new Request('https://example.test/public-service-status',{headers:{Authorization:'Bearer '+env.PRIVATE_API_KEY}}),env);
+ const b=await r.json();assert.equal(b.state,'verified');assert.equal(b.last_check_state,'verified');assert.equal(b.automatic,true);
+});
