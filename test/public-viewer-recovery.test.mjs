@@ -141,3 +141,25 @@ test('enabled scheduled verification checks only the two fixed control rosters a
  const r=await w.fetch(new Request('https://example.test/public-service-status',{headers:{Authorization:'Bearer '+env.PRIVATE_API_KEY}}),env);
  const b=await r.json();assert.equal(b.state,'verified');assert.equal(b.last_check_state,'verified');assert.equal(b.automatic,true);
 });
+
+test('manual viewer relogin invalidates old proof and reseeds viewer KV only',async t=>{
+ const {env,data}=fixture();
+ env.PUBLIC_SERVICE_ENABLED='true';
+ const ownerKey='blablalink-service-session-v1';
+ data.set(ownerKey,JSON.stringify({gameToken:'owner-unchanged'}));
+ const old=publicServiceEnv(env).env;
+ const m=mock(t,[rejected(300001),renewed,allowed,{path:roster,token:'viewer-relogin',body:{code:0,data:{characters:[{name_code:3001}]}}}]);
+ assert.equal((await serviceRosterCheck(url(123456789),old,81)).state,'public');
+ const s=createPublicService({check:async u=>u===url(345678901)?{state:'private',code:1301002}:{state:'public',code:0},lookup:async()=>({ok:true})});
+ const controls={public_profile_url:url(123456789),private_profile_url:url(345678901),area_id:81};
+ assert.equal((await s.verify(controls,env)).ok,true);
+ env.PUBLIC_BLABLALINK_GAME_TOKEN='viewer-relogin';
+ assert.equal((await s.status(env)).state,'verification_required');
+ await assert.rejects(()=>s.lookup(url(123456789),81,env),{sync_type:'public_service_unverified'});
+ assert.equal((await serviceRosterCheck(url(123456789),publicServiceEnv(env).env,81)).state,'public');
+ assert.equal(JSON.parse(data.get(sessionKey)).gameToken,'viewer-relogin');
+ assert.equal(JSON.parse(data.get(ownerKey)).gameToken,'owner-unchanged');
+ assert.equal((await s.verify(controls,env)).ok,true);
+ assert.equal((await s.status(env)).state,'verified');
+ m.done();
+});
