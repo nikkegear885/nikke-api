@@ -1,5 +1,5 @@
-import core from './legacy-core-v021.mjs';
-import {createPublicHandler} from './public-sync-v021.mjs';
+import core from './legacy-core-v022.mjs';
+import {createPublicHandler} from './public-sync-v022.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';
 const VERSION = '0.2.0-preview';

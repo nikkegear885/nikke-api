@@ -93,3 +93,5 @@ try {
 
 ## 2026-12-04 — authenticated public pilot
 - User confirmed their own ShiftyPad sharing is public. Anonymous live request returned HTTP 200 / code 300001 on both auto and JP. Added narrowly scoped server-session pilot for exact OWNER_PROFILE_URL and JP only, expiring 2026-12-05 00:00 KST. Public link holders can request the sanitized public roster during the pilot; do not enable for arbitrary profiles. No user-facing API key required. Keep private credentials server-side. Other accounts remain anonymous-only until independent public visibility verification is implemented. Production untouched.
+
+- Owner pilot live test succeeded (195 owned / 194 identified / 596 decoded / 1744 empty); another profile correctly remained blocked. Added diagnostic-only schema/visibility enum probe to the known unauthenticated official profile call, surfaced solely on the time-bounded owner pilot. Do not treat a candidate enum as proof of sharing until verified against official behavior; public profiles other than owner still require a validated visibility check. No new credential sharing.

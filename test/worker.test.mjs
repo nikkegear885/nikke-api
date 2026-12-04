@@ -125,8 +125,8 @@ test('only complete JP data can authorize explicit local partial update; full ap
  }
 });
 
-import {normalizePublicURL} from '../src/public-sync-v021.mjs';
-import {anonymousPublicPreview} from '../src/legacy-core-v021.mjs';
+import {normalizePublicURL} from '../src/public-sync-v022.mjs';
+import {anonymousPublicPreview} from '../src/legacy-core-v022.mjs';
 const publicURL='https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-123456789'));
 const betaEnv={PUBLIC_SYNC_LIMITER:{async limit(){return {success:true}}},PUBLIC_SYNC_GLOBAL_LIMITER:{async limit(){return {success:true}}}};
 function pubreq(body,origin='https://nikkegear885.github.io'){return new Request('https://example.test/public-sync-preview',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)});}
@@ -158,7 +158,7 @@ test('public diagnostics distinguish authentication rejection and roster absence
  const p2=await (await other.fetch(pubreq({profile_url:publicURL,area_id:81}),betaEnv)).json();assert.equal(p2.error,'public_roster_unavailable');assert.ok(!JSON.stringify(p2).includes('private'));
 });
 
-import {pilotAllowed,createPublicHandler} from '../src/public-sync-v021.mjs';
+import {pilotAllowed,createPublicHandler} from '../src/public-sync-v022.mjs';
 test('owner public pilot expires, is exact-profile-only, and cannot authorize other regions',()=>{
  const now=Date.parse('2026-12-04T00:00:00+09:00'),e={OWNER_PROFILE_URL:publicURL,PUBLIC_OWNER_PILOT_ENABLED:'true',PUBLIC_OWNER_PILOT_UNTIL:'2026-12-05T00:00:00+09:00'};
  assert.equal(pilotAllowed(e,publicURL,81,now),true);assert.equal(pilotAllowed(e,publicURL,undefined,now),true);
@@ -172,4 +172,13 @@ test('owner pilot never invokes authenticated lookup for arbitrary submitted pro
  await handler(pubreq({profile_url:other,area_id:81}),e);assert.equal(privateCalls,0);assert.equal(anonymousCalls,1);
  await handler(pubreq({profile_url:publicURL,area_id:81}),e);assert.equal(privateCalls,1);assert.equal(anonymousCalls,1);
  await handler(pubreq({profile_url:publicURL,area_id:83}),e);assert.equal(privateCalls,1);assert.equal(anonymousCalls,2);
+});
+
+import {publicVisibilityProbe} from '../src/legacy-core-v022.mjs';
+test('visibility probe retains only allowed schema and small enums, not profile or credentials',()=>{
+ const p=publicVisibilityProbe({info:{openid:'private-id',username:'private-name',remark:'private-text',game:{show_nikkes:1,privacy:{visible:true,token:'secret'},details:{public_text:'not returned',score:100}}}});
+ assert.ok(p.schema.includes('info.game.show_nikkes'));
+ assert.ok(p.flags.some(x=>x.field==='info.game.show_nikkes'&&x.values[0]===1));
+ assert.ok(p.flags.some(x=>x.field==='info.game.privacy.visible'&&x.values[0]===true));
+ for(const bad of ['private-id','private-name','private-text','secret','not returned','openid','token'])assert.ok(!JSON.stringify(p).includes(bad));
 });
