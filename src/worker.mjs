@@ -49,7 +49,13 @@ export function localPartialApplyEligible(data,ownerOnly=true){
  return ids.size===data.unresolved.length&&d.unknown_roster_codes.length===ids.size&&d.unknown_roster_codes.every(k=>ids.has(k));
 }
 export function createWorker(upstream=core,publicLookup=undefined) {
-  const publicHandler=createPublicHandler(localPartialApplyEligible,publicLookup);
+  const ownerLookup=async(url,area,env)=>{
+    const response=await upstream.fetch(new Request('https://internal.invalid/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile_url:url,area_id:area})}),env);
+    const data=await response.json();
+    if(!response.ok||data.ok!==true){const e=new Error('owner pilot failed');e.sync_type=data.sync_type;e.areas_checked=data.areas_checked;throw e;}
+    return data;
+  };
+  const publicHandler=createPublicHandler(localPartialApplyEligible,publicLookup,ownerLookup);
   return {async fetch(request,env) {
     const path=new URL(request.url).pathname;
     if(path==='/public-sync-preview')return publicHandler(request,env);

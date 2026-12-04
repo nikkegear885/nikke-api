@@ -157,3 +157,19 @@ test('public diagnostics distinguish authentication rejection and roster absence
  const other=createWorker(stub,async()=>{const e=new Error('private');e.sync_type='selected_area_roster_missing';e.areas_checked=[{area_id:81,http_status:200,code:0,msg:'private'}];throw e;});
  const p2=await (await other.fetch(pubreq({profile_url:publicURL,area_id:81}),betaEnv)).json();assert.equal(p2.error,'public_roster_unavailable');assert.ok(!JSON.stringify(p2).includes('private'));
 });
+
+import {pilotAllowed,createPublicHandler} from '../src/public-sync-v021.mjs';
+test('owner public pilot expires, is exact-profile-only, and cannot authorize other regions',()=>{
+ const now=Date.parse('2026-12-04T00:00:00+09:00'),e={OWNER_PROFILE_URL:publicURL,PUBLIC_OWNER_PILOT_ENABLED:'true',PUBLIC_OWNER_PILOT_UNTIL:'2026-12-05T00:00:00+09:00'};
+ assert.equal(pilotAllowed(e,publicURL,81,now),true);assert.equal(pilotAllowed(e,publicURL,undefined,now),true);
+ assert.equal(pilotAllowed(e,publicURL,83,now),false);assert.equal(pilotAllowed(e,publicURL+'x',81,now),false);assert.equal(pilotAllowed(e,publicURL,81,now+86400000),false);assert.equal(pilotAllowed({...e,PUBLIC_OWNER_PILOT_ENABLED:'false'},publicURL,81,now),false);assert.equal(pilotAllowed({...e,PUBLIC_OWNER_PILOT_UNTIL:'2030-01-01'},publicURL,81,now),false);
+});
+test('owner pilot never invokes authenticated lookup for arbitrary submitted profiles',async()=>{
+ let privateCalls=0,anonymousCalls=0;
+ const handler=createPublicHandler(()=>false,async()=>{anonymousCalls++;return {ok:false};},async()=>{privateCalls++;return {ok:true,area_id:81};});
+ const e={...betaEnv,OWNER_PROFILE_URL:publicURL,PUBLIC_OWNER_PILOT_ENABLED:'true',PUBLIC_OWNER_PILOT_UNTIL:new Date(Date.now()+3600000).toISOString()};
+ const other='https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-987654321'));
+ await handler(pubreq({profile_url:other,area_id:81}),e);assert.equal(privateCalls,0);assert.equal(anonymousCalls,1);
+ await handler(pubreq({profile_url:publicURL,area_id:81}),e);assert.equal(privateCalls,1);assert.equal(anonymousCalls,1);
+ await handler(pubreq({profile_url:publicURL,area_id:83}),e);assert.equal(privateCalls,1);assert.equal(anonymousCalls,2);
+});

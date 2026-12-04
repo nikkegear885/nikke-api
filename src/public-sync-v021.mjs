@@ -1,4 +1,4 @@
-// Public beta: only official anonymous reads are allowed. No private session fallback.
+// Public beta: anonymous reads by default. A time-bounded, owner-approved single-profile pilot may use the existing server session.
 import {anonymousPublicPreview} from './legacy-core-v021.mjs';
 const ORIGIN='https://nikkegear885.github.io';
 const AREAS=new Set([81,82,83,84,85]);
@@ -33,7 +33,12 @@ function sanitize(data){
  }));
  return {ok:true,api_version:'0.2.1-public-beta',preview_only:true,apply_allowed:false,local_partial_apply_allowed:true,roster_complete:data.ownedNames.length===data.character_count,area_id:data.area_id,character_count:data.character_count,detail_count:data.detail_count,ownedNames:data.ownedNames,updates,unresolved:data.unresolved.map(u=>({name_code:u.name_code})),diagnostics};
 }
-export function createPublicHandler(eligible,lookup=anonymousPublicPreview){
+export function pilotAllowed(env,url,area,now=Date.now()){
+ const owner=normalizePublicURL(env?.OWNER_PROFILE_URL);
+ const until=Date.parse(env?.PUBLIC_OWNER_PILOT_UNTIL||'');
+ return env?.PUBLIC_OWNER_PILOT_ENABLED==='true'&&!!owner&&url===owner&&Number.isFinite(until)&&until>now&&until-now<=48*3600000&&(area===undefined||area===81);
+}
+export function createPublicHandler(eligible,lookup=anonymousPublicPreview,ownerLookup=null){
  return async(request,env)=>{
   const origin=request.headers.get('Origin');
   if(origin!==ORIGIN)return reply({ok:false,error:'origin_not_allowed'},403,false);
@@ -49,9 +54,12 @@ export function createPublicHandler(eligible,lookup=anonymousPublicPreview){
   try{
    const ip=request.headers.get('CF-Connecting-IP');if(!ip)return reply({ok:false,error:'rate_limit_identity_missing'},503);
    if(!(await env.PUBLIC_SYNC_LIMITER.limit({key:ip})).success||!(await env.PUBLIC_SYNC_GLOBAL_LIMITER.limit({key:'public-sync'})).success)return reply({ok:false,error:'rate_limited'},429);
-   const data=await lookup(url,body.area_id);
+   // The operator confirmed this single profile is public. Never generalize the exception to other profiles.
+   const pilot=!!ownerLookup&&pilotAllowed(env,url,body.area_id);
+   const data=pilot?await ownerLookup(url,81,env):await lookup(url,body.area_id);
+   if(pilot&&(data.area_id!==81||!pilotAllowed(env,url,body.area_id)))return reply({ok:false,error:'pilot_expired_or_mismatched'},403);
    if(!eligible(data,false))return reply({ok:false,error:'incomplete_public_data'},422);
-   return reply(sanitize(data));
+   return reply({...sanitize(data),access_mode:pilot?'owner_public_pilot':'official_anonymous'});
   }catch(e){
    if(e?.sync_type==='multiple_rosters')return reply({ok:false,error:'multiple_rosters',candidates:(Array.isArray(e.candidates)?e.candidates:[]).filter(x=>AREAS.has(x.area_id)&&Number.isInteger(x.character_count)).map(x=>({area_id:x.area_id,character_count:x.character_count}))},409);
    // Do not forward upstream messages, profile identifiers, raw diagnostics or private data.
