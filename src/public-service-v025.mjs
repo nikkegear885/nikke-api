@@ -79,6 +79,7 @@ export function createPublicService({lookup=servicePublicPreview,check=serviceRo
    // Revoke before every actual test, including on network/auth failure.
    // No cached proof is extended without both current upstream outcomes.
    await kv.put(AUTO_MARK,JSON.stringify({verified:false,fingerprint:fp}));
+   await kv.put(MARK,JSON.stringify({verified:false}));
    let state='check_failed';
    try{
     const closed=await check(controls.b,s.env,controls.area);
@@ -120,8 +121,13 @@ export function createPublicService({lookup=servicePublicPreview,check=serviceRo
    if(!validTarget(url,s))throw error('public_viewer_self_blocked');
    const automatic=autoEnabled(env);
    let fp;
-   try{fp=automatic?await autoFingerprint(s,autoControls(env,s)):await fingerprint(s);}
-   catch{throw error('public_service_unverified');}
+   try{
+    if(automatic){
+     const controls=autoControls(env,s);
+     if(url===controls.b)throw error('private_roster');
+     fp=await autoFingerprint(s,controls);
+    }else fp=await fingerprint(s);
+   }catch(e){if(e?.sync_type==='private_roster')throw e;throw error('public_service_unverified');}
    const key=automatic?AUTO_MARK:MARK;
    const mark=await env.SERVICE_SESSION_KV.get(key,{type:'json'});
    if(!proofValid(mark,fp))throw error('public_service_unverified');
