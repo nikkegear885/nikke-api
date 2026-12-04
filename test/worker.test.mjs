@@ -220,3 +220,28 @@ test('outpost values obey separate visibility and only allow selected-region lev
 });
 
 test('public catalog revision contains only static metadata and requires no account session',async()=>{const r=await worker.fetch(new Request('https://example.test/catalog-version'),{});assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,revision:'20261204-209',character_count:209});assert.equal((await worker.fetch(new Request('https://example.test/catalog-version',{method:'POST'}),{})).status,405);});
+
+test('public API enforces all five explicit areas, never returns another area, and preserves multiple-area choices',async()=>{
+ const calls=[];
+ const handler=createPublicHandler(()=>true,async(url,area)=>{
+  calls.push(area);
+  if(area===undefined)throw Object.assign(Error('multiple'),{sync_type:'multiple_rosters',candidates:[{area_id:81,character_count:12},{area_id:83,character_count:24},{area_id:99,character_count:3}]});
+  return {ok:true,area_id:area,character_count:1,detail_count:1,ownedNames:['라피'],updates:[{name:'라피',name_code:'3001',parts:{}}],unresolved:[],diagnostics:{},levels:{area_id:area,status:'available',synchro_level:200+area,outpost_battle_level:100+area}};
+ });
+ for(const area of [81,82,83,84,85]){
+  const res=await handler(pubreq({profile_url:publicURL,area_id:area}),betaEnv);assert.equal(res.status,200);
+  const b=await res.json();assert.equal(b.area_id,area);assert.equal(b.levels.synchro_level,200+area);assert.equal(b.levels.area_id,area);
+ }
+ const auto=await handler(pubreq({profile_url:publicURL}),betaEnv);assert.equal(auto.status,409);assert.deepEqual((await auto.json()).candidates,[{area_id:81,character_count:12},{area_id:83,character_count:24}]);
+ assert.equal((await handler(pubreq({profile_url:publicURL,area_id:99}),betaEnv)).status,400);assert.deepEqual(calls,[81,82,83,84,85,undefined]);
+ const wrong=createPublicHandler(()=>true,async()=>({area_id:81}));
+ const res=await wrong(pubreq({profile_url:publicURL,area_id:83}),betaEnv);assert.equal(res.status,422);assert.deepEqual(await res.json(),{ok:false,error:'selected_area_mismatch'});
+});
+test('concurrent synthetic callers are rejected before upstream lookup when configured per-IP or shared allowance is exhausted',async()=>{
+ const limiter=max=>{const counts=new Map();return {async limit({key}){const n=(counts.get(key)||0)+1;counts.set(key,n);return {success:n<=max};}};};
+ let upstreamCalls=0;
+ const handler=createPublicHandler(()=>true,async()=>{upstreamCalls++;return {ok:true,area_id:81,character_count:1,detail_count:1,ownedNames:['라피'],updates:[],unresolved:[],diagnostics:{}};});
+ const e={PUBLIC_SYNC_LIMITER:limiter(3),PUBLIC_SYNC_GLOBAL_LIMITER:limiter(12)};
+ const responses=await Promise.all(Array.from({length:24},(_,i)=>handler(new Request('https://example.test/public-sync-preview',{method:'POST',headers:{Origin:'https://nikkegear885.github.io','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.'+(1+Math.floor(i/4))},body:JSON.stringify({profile_url:publicURL,area_id:81})}),e)));
+ assert.equal(responses.filter(x=>x.status===200).length,12);assert.equal(responses.filter(x=>x.status===429).length,12);assert.equal(upstreamCalls,12);
+});
