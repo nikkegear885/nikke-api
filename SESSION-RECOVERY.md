@@ -20,3 +20,22 @@ Cloudflare 공식 Wrangler의 secret bulk 명령을 사용하면 Secret 6개를 
 - `scripts/Update-PrivateSession.ps1` defaults to an offline self-test. `-Apply` uses Cloudflare's official `PATCH /accounts/{account_id}/workers/scripts/{script_name}/secrets-bulk` endpoint, with the worker name fixed to `nikke-private-api` and exactly six required secrets. It requires a user-provided appropriately scoped Cloudflare API token (not PRIVATE_API_KEY), account ID, six new same-session values, and explicit confirmation. No secrets are written to disk or printed. Do not use on a shared/untrusted PC or with clipboard history/sync enabled. It does not renew tokens automatically, and does not send values to a third-party service. Only use when recovery is actually needed. Verify active deployment and session afterward; a successful request alone does not guarantee active session validity.
 - Source: https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/secrets/methods/bulk_update/
 - Run the script without `-Apply` to test offline. Actual secret update remains untested and is intentionally deferred while the existing session works.
+
+
+## 공용 조회 계정 복구 (테섭의 일반 계정 동기화)
+
+위의 BLABLALINK_GAME_* 및 기존 PowerShell 도구는 본인 전용 세션에 해당한다. 일반 이용자 동기화에 사용하는 별도 조회 계정은 다음 여섯 Secret으로 분리되어 있다.
+
+- PUBLIC_BLABLALINK_GAME_TOKEN
+- PUBLIC_BLABLALINK_GAME_OPENID
+- PUBLIC_BLABLALINK_GAME_UID
+- PUBLIC_BLABLALINK_GAME_ADULT_STATUS
+- PUBLIC_BLABLALINK_GAME_CHANNELID
+- PUBLIC_BLABLALINK_GAME_GAMEID
+
+정상 동작 중에는 변경하지 않는다. 자동 복구가 실패하여 재로그인이 필요한 경우에만 공식 BlaBlaLink에서 별도 조회 계정에 재로그인하고, 신규 Worker nikke-private-api의 위 Secret 여섯 개를 같은 최신 세션으로 갱신한다. 소유자용 BLABLALINK_GAME_*, PRIVATE_API_KEY, OWNER_PROFILE_URL, PUBLIC_SERVICE_PROFILE_URL, 기존 KV 및 본섭 Worker는 건드리지 않는다. 실제 계정 정보를 바꾼 경우에는 별도의 분리 설정 확인이 필요하다. 기존 PowerShell 도구의 소유자용 갱신을 공용 조회 계정 복구에 사용하지 않는다.
+
+Secret 갱신 후 이전 검증 증명은 무효가 되므로 공개·비공개 재검증이 필요하다. 수동 모드에서는 관리자 화면에서 본인 프로필의 공개 설정을 직접 잠시 비공개로 바꾸고 1단계를 검사한 뒤 공개로 복원하고 30분 이내에 2단계를 검사한다. 자동 모드는 별도의 동의받은 공개·비공개 검증 계정이 설정되어 있을 때만 사용한다. 실제 만료 시점은 상위 서비스에 의존하며 영구 인증은 보장하지 않는다.
+
+### 정상 상태 확인 (변경 없음)
+https://nikke-private-api.nikke-profile-verify.workers.dev/public-service-admin 에서 기존 PRIVATE_API_KEY를 직접 입력한 뒤 **현재 검증 상태 및 만료일 확인**만 누른다. 결과와 만료일만 확인하며 키 또는 계정 주소는 공유하지 않는다. 이 상태 검사는 KV 검증 증명을 확인하는 것이며 상위 서비스에 새 로그인 요청을 하지 않는다. 실제 세션 동작은 테섭의 읽기 전용 조회 상태 확인으로 별도로 검사한다. 자동 모드가 설정되지 않았다면 자동 검증 즉시 실행을 누를 필요가 없다.
