@@ -50,6 +50,17 @@ export function createPublicService({lookup=servicePublicPreview,check=serviceRo
    if(verified)await env.SERVICE_SESSION_KV.put(MARK,JSON.stringify({verified:true,fingerprint:await fingerprint(s),expires:Date.now()+7*86400000}),{expirationTtl:7*86400});
    return {ok:verified,public_state:open.state,public_code:open.code,private_state:closed.state,private_code:closed.code};
   },
+  async status(env){
+   let s;
+   try{s=publicServiceEnv(env);}catch(e){return {ok:true,enabled:env.PUBLIC_SERVICE_ENABLED==='true',state:e.sync_type==='public_service_not_separate'?'not_separate':'not_configured',expires_at:null};}
+   const enabled=env.PUBLIC_SERVICE_ENABLED==='true';
+   if(!enabled)return {ok:true,enabled,state:'disabled',expires_at:null};
+   const mark=await env.SERVICE_SESSION_KV.get(MARK,{type:'json'});
+   const validExpiry=Number.isSafeInteger(mark?.expires)&&mark.expires>0;
+   const same=mark?.verified===true&&mark.fingerprint===await fingerprint(s);
+   const state=!same?'verification_required':!validExpiry||mark.expires<=Date.now()?'expired':'verified';
+   return {ok:true,enabled,state,expires_at:state==='verified'?new Date(mark.expires).toISOString():null};
+  },
   async lookup(url,area,env){
    const s=publicServiceEnv(env);
    if(!validTarget(url,s))throw error('public_viewer_self_blocked');
