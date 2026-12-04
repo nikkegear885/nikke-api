@@ -1,5 +1,6 @@
-import core from './legacy-core-v022.mjs';
-import {createPublicHandler} from './public-sync-v022.mjs';
+import core from './legacy-core-v023.mjs';
+import {createPublicHandler} from './public-sync-v023.mjs';
+import {createPublicService} from './public-service-v023.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';
 const VERSION = '0.2.0-preview';
@@ -55,7 +56,8 @@ export function createWorker(upstream=core,publicLookup=undefined) {
     if(!response.ok||data.ok!==true){const e=new Error('owner pilot failed');e.sync_type=data.sync_type;e.areas_checked=data.areas_checked;throw e;}
     return data;
   };
-  const publicHandler=createPublicHandler(localPartialApplyEligible,publicLookup,ownerLookup);
+  const service=createPublicService();
+  const publicHandler=createPublicHandler(localPartialApplyEligible,publicLookup,ownerLookup,(url,area,env)=>service.lookup(url,area,env));
   return {async fetch(request,env) {
     const path=new URL(request.url).pathname;
     if(path==='/public-sync-preview')return publicHandler(request,env);
@@ -68,6 +70,18 @@ export function createWorker(upstream=core,publicLookup=undefined) {
     if(auth.length>512||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),secret))
       return reply({ok:false,error:'unauthorized'},401);
     if(path==='/health'&&request.method==='GET') return reply({ok:true,version:VERSION,mode:'preview',owner_configured:!!ownerURL(env),session_secrets_missing:missingSessionSecrets(env),effect_decoder_revision:EFFECT_DECODER_REVISION,effect_decoder_selftest:effectDecoderSelfTest()});
+    if(path==='/public-service-check'){
+      if(request.method!=='POST')return reply({ok:false,error:'method_not_allowed'},405);
+      try{
+        if(Number(request.headers.get('Content-Length'))>2048)return reply({ok:false,error:'body_too_large'},413);
+        const reader=request.body?.getReader();let size=0;const chunks=[];
+        if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();return reply({ok:false,error:'body_too_large'},413);}chunks.push(value);}
+        const bytes=new Uint8Array(size);let i=0;for(const c of chunks){bytes.set(c,i);i+=c.byteLength;}
+        const input=JSON.parse(new TextDecoder().decode(bytes));
+        if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['public_profile_url','private_profile_url','area_id'].includes(k)))return reply({ok:false,error:'invalid_request'},400);
+        const result=await service.verify(input,env);return reply(result,result.ok?200:422);
+      }catch(e){return reply({ok:false,error:['public_service_not_configured','public_service_not_separate','invalid_control_profiles','service_session_relogin_required'].includes(e?.sync_type)?e.sync_type:'public_service_check_failed'},503);}
+    }
     if(!['/session-check','/sync-preview'].includes(path)) return reply({ok:false,error:'not_found'},404);
     if(request.method!=='POST') return reply({ok:false,error:'method_not_allowed'},405);
     const profile_url=ownerURL(env);

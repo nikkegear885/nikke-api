@@ -125,8 +125,8 @@ test('only complete JP data can authorize explicit local partial update; full ap
  }
 });
 
-import {normalizePublicURL} from '../src/public-sync-v022.mjs';
-import {anonymousPublicPreview} from '../src/legacy-core-v022.mjs';
+import {normalizePublicURL} from '../src/public-sync-v023.mjs';
+import {anonymousPublicPreview} from '../src/legacy-core-v023.mjs';
 const publicURL='https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-123456789'));
 const betaEnv={PUBLIC_SYNC_LIMITER:{async limit(){return {success:true}}},PUBLIC_SYNC_GLOBAL_LIMITER:{async limit(){return {success:true}}}};
 function pubreq(body,origin='https://nikkegear885.github.io'){return new Request('https://example.test/public-sync-preview',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)});}
@@ -158,7 +158,7 @@ test('public diagnostics distinguish authentication rejection and roster absence
  const p2=await (await other.fetch(pubreq({profile_url:publicURL,area_id:81}),betaEnv)).json();assert.equal(p2.error,'public_roster_unavailable');assert.ok(!JSON.stringify(p2).includes('private'));
 });
 
-import {pilotAllowed,createPublicHandler} from '../src/public-sync-v022.mjs';
+import {pilotAllowed,createPublicHandler} from '../src/public-sync-v023.mjs';
 test('owner public pilot expires, is exact-profile-only, and cannot authorize other regions',()=>{
  const now=Date.parse('2026-12-04T00:00:00+09:00'),e={OWNER_PROFILE_URL:publicURL,PUBLIC_OWNER_PILOT_ENABLED:'true',PUBLIC_OWNER_PILOT_UNTIL:'2026-12-05T00:00:00+09:00'};
  assert.equal(pilotAllowed(e,publicURL,81,now),true);assert.equal(pilotAllowed(e,publicURL,undefined,now),true);
@@ -174,11 +174,30 @@ test('owner pilot never invokes authenticated lookup for arbitrary submitted pro
  await handler(pubreq({profile_url:publicURL,area_id:83}),e);assert.equal(privateCalls,1);assert.equal(anonymousCalls,2);
 });
 
-import {publicVisibilityProbe} from '../src/legacy-core-v022.mjs';
+import {publicVisibilityProbe} from '../src/legacy-core-v023.mjs';
 test('visibility probe retains only allowed schema and small enums, not profile or credentials',()=>{
  const p=publicVisibilityProbe({info:{openid:'private-id',username:'private-name',remark:'private-text',game:{show_nikkes:1,privacy:{visible:true,token:'secret'},details:{public_text:'not returned',score:100}}}});
  assert.ok(p.schema.includes('info.game.show_nikkes'));
  assert.ok(p.flags.some(x=>x.field==='info.game.show_nikkes'&&x.values[0]===1));
  assert.ok(p.flags.some(x=>x.field==='info.game.privacy.visible'&&x.values[0]===true));
  for(const bad of ['private-id','private-name','private-text','secret','not returned','openid','token'])assert.ok(!JSON.stringify(p).includes(bad));
+});
+
+import {publicServiceEnv,createPublicService} from '../src/public-service-v023.mjs';
+test('public viewer session isolation and live proof gate',async()=>{
+ const url=n=>'https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-'+n));
+ const data=new Map();const kv={async get(k){return data.has(k)?JSON.parse(data.get(k)):null},async put(k,v){data.set(k,v)}};
+ const e={OWNER_PROFILE_URL:url(123456789),PUBLIC_SERVICE_PROFILE_URL:url(234567890),SERVICE_SESSION_KV:kv,BLABLALINK_GAME_OPENID:'owner-open',BLABLALINK_GAME_UID:'owner-uid'};
+ for(const k of ['GAME_TOKEN','GAME_OPENID','GAME_UID','GAME_ADULT_STATUS','GAME_CHANNELID','GAME_GAMEID'])e['PUBLIC_BLABLALINK_'+k]='viewer-'+k;
+ const isolated=publicServiceEnv(e);assert.notEqual(isolated.env.BLABLALINK_GAME_OPENID,e.BLABLALINK_GAME_OPENID);await isolated.env.SERVICE_SESSION_KV.put('session',JSON.stringify({x:1}));assert.ok(data.has('public-viewer-v1:session'));assert.ok(!data.has('session'));
+ assert.throws(()=>publicServiceEnv({...e,PUBLIC_BLABLALINK_GAME_OPENID:e.BLABLALINK_GAME_OPENID}));
+ let calls=0;const s=createPublicService({check:async(u,env,area)=>({state:u===url(345678901)?'private':'public',code:u===url(345678901)?1301002:0}),lookup:async()=>{calls++;return {ok:true}}});
+ await assert.rejects(()=>s.lookup(url(123456789),81,e));assert.equal(calls,0);
+ const proof=await s.verify({public_profile_url:url(123456789),private_profile_url:url(345678901),area_id:81},e);assert.equal(proof.ok,true);await s.lookup(url(123456789),81,e);assert.equal(calls,1);
+ await assert.rejects(()=>s.lookup(url(234567890),81,e));await assert.rejects(()=>s.lookup(url(123456789),81,{...e,PUBLIC_BLABLALINK_GAME_TOKEN:'changed'}));assert.equal(calls,1);
+ const bad=await s.verify({public_profile_url:url(123456789),private_profile_url:url(456789012),area_id:81},e);assert.equal(bad.ok,false);await assert.rejects(()=>s.lookup(url(123456789),81,e));
+});
+test('private upstream responses never return roster or details',async()=>{
+ const w=createWorker(stub,async()=>{const e=Object.assign(new Error('hidden'),{sync_type:'private_roster'});throw e;});const r=await w.fetch(pubreq({profile_url:publicURL}),betaEnv);assert.equal(r.status,403);assert.deepEqual(await r.json(),{ok:false,error:'private_roster'});
+ assert.equal((await w.fetch(req('/public-service-check',{},'wrong'),env)).status,401);
 });
