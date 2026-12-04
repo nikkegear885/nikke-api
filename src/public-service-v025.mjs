@@ -17,29 +17,12 @@ export function publicServiceEnv(env){
  if(!viewer||!owner||viewer===owner||!env.SERVICE_SESSION_KV||FIELDS.some(k=>typeof env['PUBLIC_BLABLALINK_'+k]!=='string'||!env['PUBLIC_BLABLALINK_'+k].trim()))throw error('public_service_not_configured');
  if(!env.BLABLALINK_GAME_OPENID||!env.BLABLALINK_GAME_UID||env.PUBLIC_BLABLALINK_GAME_OPENID.trim()===env.BLABLALINK_GAME_OPENID.trim()||env.PUBLIC_BLABLALINK_GAME_UID.trim()===env.BLABLALINK_GAME_UID.trim())throw error('public_service_not_separate');
  const out=Object.fromEntries([...FIELDS,'GAME_USER_NAME'].map(k=>['BLABLALINK_'+k,String(env['PUBLIC_BLABLALINK_'+k]||'').trim()]));
- if(env.PUBLIC_SERVICE_SEED_LOGIN_MODE==='true'){
-  out.SESSION_SEED_LOGIN_MODE='true';
-  for(const k of ['TOKEN','EXPIRES','OPENID','UID','CHANNELID'])out['BLABLALINK_LOGIN_SEED_'+k]=String(env['PUBLIC_BLABLALINK_LOGIN_SEED_'+k]||'').trim();
- }
  out.SERVICE_SESSION_KV={get:(k,o)=>env.SERVICE_SESSION_KV.get(PREFIX+k,o),put:(k,v,o)=>env.SERVICE_SESSION_KV.put(PREFIX+k,v,o)};
  return {viewer,owner,env:out};
 }
 async function fingerprint(s){
- const bytes=new TextEncoder().encode(JSON.stringify([s.viewer,...FIELDS.map(k=>s.env['BLABLALINK_'+k]),...(s.env.SESSION_SEED_LOGIN_MODE==='true'?['seed-login-v2',...['TOKEN','EXPIRES','OPENID','UID','CHANNELID'].map(k=>s.env['BLABLALINK_LOGIN_SEED_'+k])]:[])]));
+ const bytes=new TextEncoder().encode(JSON.stringify([s.viewer,...FIELDS.map(k=>s.env['BLABLALINK_'+k])]));
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
-}
-// Admin-only metadata: no token, identity, fingerprint, KV write or upstream request.
-export function seedReadiness(env,now=Date.now()){
- const get=k=>String(env?.['PUBLIC_BLABLALINK_'+k]||'').trim();
- const keys=['TOKEN','OPENID','UID','CHANNELID','EXPIRES'];
- const missing=keys.filter(k=>!get('LOGIN_SEED_'+k));
- const enabled=env?.PUBLIC_SERVICE_SEED_LOGIN_MODE==='true';
- const expiry=Number(get('LOGIN_SEED_EXPIRES'));
- const validExpiry=/^\d{10}$/.test(get('LOGIN_SEED_EXPIRES'))&&Number.isSafeInteger(expiry);
- const expiryState=!validExpiry?'invalid':expiry*1000<=now?'expired':'valid';
- const match=Object.fromEntries(['OPENID','UID','CHANNELID'].map(k=>[k,!!get('GAME_'+k)&&!!get('LOGIN_SEED_'+k)&&get('GAME_'+k)===get('LOGIN_SEED_'+k)]));
- const state=missing.length?'missing':!Object.values(match).every(Boolean)?'identity_mismatch':expiryState!=='valid'?'expiry_'+expiryState:'ready_for_live_test';
- return {enabled,state,missing,identity_match:match,expires_at:validExpiry?new Date(expiry*1000).toISOString():null};
 }
 function validTarget(url,s){return !!url&&url!==s.viewer;}
 function autoControls(env,s){
