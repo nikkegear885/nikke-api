@@ -29,5 +29,6 @@ period = 60
 
 # Temporary owner-confirmed public pilot; never authorizes a different profile or region.
 [vars]
-PUBLIC_OWNER_PILOT_ENABLED = "true"
+PUBLIC_OWNER_PILOT_ENABLED = "false"
+PUBLIC_SERVICE_ENABLED = "true"
 PUBLIC_OWNER_PILOT_UNTIL = "2026-12-05T00:00:00+09:00"

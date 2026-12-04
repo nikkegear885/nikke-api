@@ -183,7 +183,7 @@ test('visibility probe retains only allowed schema and small enums, not profile 
  for(const bad of ['private-id','private-name','private-text','secret','not returned','openid','token'])assert.ok(!JSON.stringify(p).includes(bad));
 });
 
-import {publicServiceEnv,createPublicService} from '../src/public-service-v023.mjs';
+import {publicServiceEnv,createPublicService} from '../src/public-service-v024.mjs';
 test('public viewer session isolation and live proof gate',async()=>{
  const url=n=>'https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-'+n));
  const data=new Map();const kv={async get(k){return data.has(k)?JSON.parse(data.get(k)):null},async put(k,v){data.set(k,v)}};
@@ -201,3 +201,10 @@ test('private upstream responses never return roster or details',async()=>{
  const w=createWorker(stub,async()=>{const e=Object.assign(new Error('hidden'),{sync_type:'private_roster'});throw e;});const r=await w.fetch(pubreq({profile_url:publicURL}),betaEnv);assert.equal(r.status,403);assert.deepEqual(await r.json(),{ok:false,error:'private_roster'});
  assert.equal((await w.fetch(req('/public-service-check',{},'wrong'),env)).status,401);
 });
+
+test('same owner can be checked in both privacy states before general release',async()=>{
+ const url=n=>'https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-'+n));const data=new Map();const kv={async get(k){return data.has(k)?JSON.parse(data.get(k)):null},async put(k,v){data.set(k,v)}};
+ const e={OWNER_PROFILE_URL:url(123456789),PUBLIC_SERVICE_PROFILE_URL:url(234567890),SERVICE_SESSION_KV:kv,BLABLALINK_GAME_OPENID:'owner-open',BLABLALINK_GAME_UID:'owner-uid'};for(const k of ['GAME_TOKEN','GAME_OPENID','GAME_UID','GAME_ADULT_STATUS','GAME_CHANNELID','GAME_GAMEID'])e['PUBLIC_BLABLALINK_'+k]='viewer-'+k;
+ let hidden=true;const s=createPublicService({check:async()=>({state:hidden?'private':'public',code:hidden?1301002:0}),lookup:async()=>({ok:true})});const p={profile_url:e.OWNER_PROFILE_URL,area_id:81};await assert.rejects(()=>s.verify({...p,phase:'public'},e));assert.equal((await s.verify({...p,phase:'private'},e)).ok,true);await assert.rejects(()=>s.lookup(p.profile_url,81,e));hidden=false;assert.equal((await s.verify({...p,phase:'public'},e)).verified,true);assert.equal((await s.lookup(p.profile_url,81,e)).ok,true);
+});
+test('public admin shell contains no credentials and its operation is authenticated',async()=>{const r=await worker.fetch(new Request('https://example.test/public-service-admin'),env);assert.equal(r.status,200);assert.ok(!(await r.text()).includes(key));assert.equal((await worker.fetch(req('/public-service-check',{},'wrong'),env)).status,401);});

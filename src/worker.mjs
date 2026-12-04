@@ -1,6 +1,7 @@
 import core from './legacy-core-v023.mjs';
 import {createPublicHandler} from './public-sync-v023.mjs';
-import {createPublicService} from './public-service-v023.mjs';
+import {createPublicService} from './public-service-v024.mjs';
+import {adminAsset} from './public-service-admin-v024.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';
 const VERSION = '0.2.0-preview';
@@ -61,7 +62,7 @@ export function createWorker(upstream=core,publicLookup=undefined) {
   return {async fetch(request,env) {
     const path=new URL(request.url).pathname;
     if(path==='/public-sync-preview')return publicHandler(request,env);
-    const asset=connectionAsset(path,request.method);
+    const asset=connectionAsset(path,request.method)||adminAsset(path,request.method);
     if(asset)return asset;
     // No public CORS, no public diagnostic route, no browser-embedded secret.
     const secret=env.PRIVATE_API_KEY;
@@ -78,9 +79,9 @@ export function createWorker(upstream=core,publicLookup=undefined) {
         if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();return reply({ok:false,error:'body_too_large'},413);}chunks.push(value);}
         const bytes=new Uint8Array(size);let i=0;for(const c of chunks){bytes.set(c,i);i+=c.byteLength;}
         const input=JSON.parse(new TextDecoder().decode(bytes));
-        if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['public_profile_url','private_profile_url','area_id'].includes(k)))return reply({ok:false,error:'invalid_request'},400);
+        if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['public_profile_url','private_profile_url','area_id','profile_url','phase'].includes(k)))return reply({ok:false,error:'invalid_request'},400);
         const result=await service.verify(input,env);return reply(result,result.ok?200:422);
-      }catch(e){return reply({ok:false,error:['public_service_not_configured','public_service_not_separate','invalid_control_profiles','service_session_relogin_required'].includes(e?.sync_type)?e.sync_type:'public_service_check_failed'},503);}
+      }catch(e){return reply({ok:false,error:['public_service_not_configured','public_service_not_separate','invalid_control_profiles','private_control_required','service_session_relogin_required'].includes(e?.sync_type)?e.sync_type:'public_service_check_failed'},503);}
     }
     if(!['/session-check','/sync-preview'].includes(path)) return reply({ok:false,error:'not_found'},404);
     if(request.method!=='POST') return reply({ok:false,error:'method_not_allowed'},405);
