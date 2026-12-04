@@ -59,7 +59,12 @@ export function createWorker(upstream=core,publicLookup=undefined) {
   };
   const service=createPublicService();
   const publicHandler=createPublicHandler(localPartialApplyEligible,publicLookup,ownerLookup,(url,area,env)=>service.lookup(url,area,env));
-  return {async fetch(request,env) {
+  return {
+    async scheduled(_event,env,ctx){
+      if(env.PUBLIC_SERVICE_AUTO_VERIFY!=='true'||env.PUBLIC_SERVICE_ENABLED!=='true')return;
+      ctx.waitUntil(service.autoVerify(env).then(r=>{console.log('[public-auto-check]',r.state);}).catch(()=>{console.log('[public-auto-check] unavailable');}));
+    },
+    async fetch(request,env) {
     const path=new URL(request.url).pathname;
     if(path==='/public-sync-preview')return publicHandler(request,env);
     const asset=connectionAsset(path,request.method)||adminAsset(path,request.method);
@@ -75,6 +80,13 @@ export function createWorker(upstream=core,publicLookup=undefined) {
       if(request.method!=='GET')return reply({ok:false,error:'method_not_allowed'},405);
       try{return reply(await service.status(env));}catch{return reply({ok:false,error:'public_service_status_unavailable'},503);}
     }
+    if(path==='/public-service-auto-check'){
+      if(request.method!=='POST')return reply({ok:false,error:'method_not_allowed'},405);
+      // Fixed, administrator-configured control profiles only; no caller-supplied profile.
+      if(request.body!==null)return reply({ok:false,error:'invalid_request'},400);
+      try{const result=await service.autoVerify(env);return reply(result,result.ok?200:422);}
+      catch(e){return reply({ok:false,error:['auto_controls_not_configured','public_service_not_configured','public_service_not_separate'].includes(e?.sync_type)?e.sync_type:'public_service_auto_check_failed'},503);}
+    }
     if(path==='/public-service-check'){
       if(request.method!=='POST')return reply({ok:false,error:'method_not_allowed'},405);
       try{
@@ -85,7 +97,7 @@ export function createWorker(upstream=core,publicLookup=undefined) {
         const input=JSON.parse(new TextDecoder().decode(bytes));
         if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['public_profile_url','private_profile_url','area_id','profile_url','phase'].includes(k)))return reply({ok:false,error:'invalid_request'},400);
         const result=await service.verify(input,env);return reply(result,result.ok?200:422);
-      }catch(e){return reply({ok:false,error:['public_service_not_configured','public_service_not_separate','invalid_control_profiles','private_control_required','service_session_relogin_required'].includes(e?.sync_type)?e.sync_type:'public_service_check_failed'},503);}
+      }catch(e){return reply({ok:false,error:['public_service_not_configured','public_service_not_separate','invalid_control_profiles','private_control_required','service_session_relogin_required','auto_verification_enabled'].includes(e?.sync_type)?e.sync_type:'public_service_check_failed'},503);}
     }
     if(!['/session-check','/sync-preview'].includes(path)) return reply({ok:false,error:'not_found'},404);
     if(request.method!=='POST') return reply({ok:false,error:'method_not_allowed'},405);
