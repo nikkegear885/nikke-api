@@ -419,13 +419,32 @@ function makeServiceSessionFromSecrets(env){
   return session;
 }
 
+const seedLoginMode=env=>env?.SESSION_SEED_LOGIN_MODE==='true';
+const serviceSessionKey=env=>SERVICE_SESSION_KV_KEY+(seedLoginMode(env)?':seed-v2':'');
+const seedLoginExpiry=env=>{
+  const expiry=Number(env?.BLABLALINK_LOGIN_SEED_EXPIRES);
+  if(!Number.isSafeInteger(expiry)||expiry<=Math.floor(Date.now()/1000)){
+    const e=new Error('Original login credentials have expired or the actual expiry is missing.');
+    e.sync_type='service_session_relogin_required';e.status=503;throw e;
+  }
+  return expiry;
+};
+const seedLoginSource=env=>{
+  const source=makeServiceSessionFromSecrets(env);
+  const original=String(env?.BLABLALINK_LOGIN_SEED_TOKEN||'').trim();
+  const match=String(env?.BLABLALINK_LOGIN_SEED_OPENID||'').trim()===source.gameOpenId&&String(env?.BLABLALINK_LOGIN_SEED_UID||'').trim()===source.gameUid&&String(env?.BLABLALINK_LOGIN_SEED_CHANNELID||'').trim()===source.gameChannelId;
+  if(!original||!match){const e=new Error('Original login seed is absent or belongs to a different account.');e.sync_type='service_session_relogin_required';e.status=503;throw e;}
+  return {...source,gameToken:original};
+};
 async function getSeedSecretFingerprint(env){
-  const values = JSON.stringify(SERVICE_SESSION_FIELDS.map(([,secret]) => String(env?.[secret] || '').trim()));
+  const fields=SERVICE_SESSION_FIELDS.map(([,secret]) => String(env?.[secret] || '').trim());
+  if(seedLoginMode(env))fields.push('seed-login-v2',...['TOKEN','EXPIRES','OPENID','UID','CHANNELID'].map(k=>String(env?.['BLABLALINK_LOGIN_SEED_'+k]||'').trim()));
+  const values = JSON.stringify(fields);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(values));
   return Array.from(new Uint8Array(digest)).map(value => value.toString(16).padStart(2,'0')).join('');
 }
 
-async function getServiceSession(env){
+export async function getServiceSession(env){
   if(!env?.SERVICE_SESSION_KV){
     const err = new Error('자동 세션 갱신용 KV 저장소가 설정되지 않았습니다.');
     err.sync_type = 'service_session_storage_missing';
@@ -434,7 +453,7 @@ async function getServiceSession(env){
   }
   let saved = null;
   try{
-    saved = await env.SERVICE_SESSION_KV.get(SERVICE_SESSION_KV_KEY, {type:'json'});
+    saved = await env.SERVICE_SESSION_KV.get(serviceSessionKey(env), {type:'json'});
   }catch(e){
     const err = new Error('서비스 세션 저장소를 읽지 못했습니다.');
     err.sync_type = 'service_session_storage_error';
@@ -454,8 +473,11 @@ async function getServiceSession(env){
   // First use, invalid KV state, or manually updated Secrets after re-login: re-seed safely.
   const initial = makeServiceSessionFromSecrets(env);
   initial.seedFingerprint = fingerprint;
+  // In test mode, the original identity token is never used as a game API cookie.
+  // Obtain an actual server session first; only returned session cookies enter KV.
+  if(seedLoginMode(env))return renewServiceSession(env,initial);
   try{
-    await env.SERVICE_SESSION_KV.put(SERVICE_SESSION_KV_KEY, JSON.stringify(initial));
+    await env.SERVICE_SESSION_KV.put(serviceSessionKey(env), JSON.stringify(initial));
   }catch(e){
     const err = new Error('초기 서비스 세션을 저장하지 못했습니다.');
     err.sync_type = 'service_session_storage_error';
@@ -491,8 +513,20 @@ function readUpdatedGameCookies(headers){
   return updated;
 }
 
-async function renewServiceSession(env, current){
-  const expireAt = Math.floor(Date.now()/1000) + 29*24*60*60;
+const seedRenewals=new Map();
+export async function renewServiceSession(env,current){
+  if(!seedLoginMode(env))return loginServiceSession(env,current);
+  const fp=await getSeedSecretFingerprint(env);
+  // Coalesce concurrent logins in one isolate; different identity seeds cannot share results.
+  if(seedRenewals.has(fp))return seedRenewals.get(fp);
+  const task=loginServiceSession(env,current).finally(()=>seedRenewals.delete(fp));
+  seedRenewals.set(fp,task);
+  return task;
+}
+async function loginServiceSession(env, current){
+  const useSeed=seedLoginMode(env);
+  const source=useSeed?seedLoginSource(env):current;
+  const expireAt = useSeed?seedLoginExpiry(env):Math.floor(Date.now()/1000) + 29*24*60*60;
   const cookieValues = {
     game_token:current.gameToken,
     game_uid:current.gameUid,
@@ -513,20 +547,21 @@ async function renewServiceSession(env, current){
         'Referer':'https://www.blablalink.com/',
         'X-Channel-Type':'2',
         'X-Language':'en',
-        'Cookie':Object.entries(cookieValues)
+        ...(!useSeed?{'Cookie':Object.entries(cookieValues)
           .filter(([,value]) => String(value || '').trim())
           .map(([name,value]) => name + '=' + value)
-          .join('; ')
+          .join('; ')}:{})
       },
+      ...(useSeed?{redirect:'manual'}:{}),
       body:JSON.stringify({
-        game_openid:current.gameOpenId,
-        game_channelid:Number(current.gameChannelId),
-        game_token:current.gameToken,
-        game_id:current.gameGameId || '29080',
+        game_openid:source.gameOpenId,
+        game_channelid:Number(source.gameChannelId),
+        game_token:source.gameToken,
+        game_id:source.gameGameId || '29080',
         game_expire_time:expireAt,
-        game_uid:current.gameUid,
-        ...(String(current.gameUserName || '').trim() ? {game_user_name:current.gameUserName} : {}),
-        game_adult_status:Number(current.gameAdultStatus)
+        game_uid:source.gameUid,
+        ...(String(source.gameUserName || '').trim() ? {game_user_name:source.gameUserName} : {}),
+        game_adult_status:Number(source.gameAdultStatus)
       })
     });
   }catch(e){
@@ -555,6 +590,7 @@ async function renewServiceSession(env, current){
   const updatedCookies = readUpdatedGameCookies(response.headers);
   const next = {
     ...current,
+    ...(useSeed?{seedFingerprint:await getSeedSecretFingerprint(env)}:{}),
     gameToken:updatedCookies.game_token || current.gameToken,
     gameUid:updatedCookies.game_uid || current.gameUid,
     gameOpenId:updatedCookies.game_openid || current.gameOpenId,
@@ -563,6 +599,9 @@ async function renewServiceSession(env, current){
     gameUserName:updatedCookies.game_user_name || current.gameUserName,
     gameAdultStatus:updatedCookies.game_adult_status || current.gameAdultStatus
   };
+  if(useSeed&&((updatedCookies.game_openid&&updatedCookies.game_openid!==source.gameOpenId)||(updatedCookies.game_uid&&updatedCookies.game_uid!==source.gameUid))){
+    const err=new Error('Returned session identity does not match the configured login seed.');err.sync_type='service_session_refresh_rejected';err.status=503;throw err;
+  }
   if(!updatedCookies.game_token){
     const err = new Error('BlaBlaLink 갱신 API가 새 game_token 쿠키를 반환하지 않았습니다.');
     err.sync_type = 'service_session_refresh_no_cookie';
@@ -571,7 +610,7 @@ async function renewServiceSession(env, current){
   }
 
   try{
-    await env.SERVICE_SESSION_KV.put(SERVICE_SESSION_KV_KEY, JSON.stringify(next));
+    await env.SERVICE_SESSION_KV.put(serviceSessionKey(env), JSON.stringify(next));
   }catch(e){
     const err = new Error('갱신된 서비스 세션을 저장하지 못했습니다.');
     err.sync_type = 'service_session_storage_error';

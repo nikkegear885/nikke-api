@@ -17,11 +17,15 @@ export function publicServiceEnv(env){
  if(!viewer||!owner||viewer===owner||!env.SERVICE_SESSION_KV||FIELDS.some(k=>typeof env['PUBLIC_BLABLALINK_'+k]!=='string'||!env['PUBLIC_BLABLALINK_'+k].trim()))throw error('public_service_not_configured');
  if(!env.BLABLALINK_GAME_OPENID||!env.BLABLALINK_GAME_UID||env.PUBLIC_BLABLALINK_GAME_OPENID.trim()===env.BLABLALINK_GAME_OPENID.trim()||env.PUBLIC_BLABLALINK_GAME_UID.trim()===env.BLABLALINK_GAME_UID.trim())throw error('public_service_not_separate');
  const out=Object.fromEntries([...FIELDS,'GAME_USER_NAME'].map(k=>['BLABLALINK_'+k,String(env['PUBLIC_BLABLALINK_'+k]||'').trim()]));
+ if(env.PUBLIC_SERVICE_SEED_LOGIN_MODE==='true'){
+  out.SESSION_SEED_LOGIN_MODE='true';
+  for(const k of ['TOKEN','EXPIRES','OPENID','UID','CHANNELID'])out['BLABLALINK_LOGIN_SEED_'+k]=String(env['PUBLIC_BLABLALINK_LOGIN_SEED_'+k]||'').trim();
+ }
  out.SERVICE_SESSION_KV={get:(k,o)=>env.SERVICE_SESSION_KV.get(PREFIX+k,o),put:(k,v,o)=>env.SERVICE_SESSION_KV.put(PREFIX+k,v,o)};
  return {viewer,owner,env:out};
 }
 async function fingerprint(s){
- const bytes=new TextEncoder().encode(JSON.stringify([s.viewer,...FIELDS.map(k=>s.env['BLABLALINK_'+k])]));
+ const bytes=new TextEncoder().encode(JSON.stringify([s.viewer,...FIELDS.map(k=>s.env['BLABLALINK_'+k]),...(s.env.SESSION_SEED_LOGIN_MODE==='true'?['seed-login-v2',...['TOKEN','EXPIRES','OPENID','UID','CHANNELID'].map(k=>s.env['BLABLALINK_LOGIN_SEED_'+k])]:[])]));
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 }
 function validTarget(url,s){return !!url&&url!==s.viewer;}
