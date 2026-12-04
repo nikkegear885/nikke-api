@@ -544,7 +544,7 @@ async function loginServiceSession(env, current){
           .map(([name,value]) => name + '=' + value)
           .join('; ')}:{})
       },
-      ...(useSeed?{redirect:'error'}:{}),
+      ...(useSeed?{redirect:'manual'}:{}),
       body:JSON.stringify({
         game_openid:source.gameOpenId,
         game_channelid:Number(source.gameChannelId),
