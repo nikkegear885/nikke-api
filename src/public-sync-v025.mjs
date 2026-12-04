@@ -66,6 +66,7 @@ export function createPublicHandler(eligible,lookup=anonymousPublicPreview,owner
    const useService=!pilot&&!!serviceLookup&&env.PUBLIC_SERVICE_ENABLED==='true';
    const data=pilot?await ownerLookup(url,81,env):useService?await serviceLookup(url,body.area_id,env):await lookup(url,body.area_id);
    if(pilot&&(data.area_id!==81||!pilotAllowed(env,url,body.area_id)))return reply({ok:false,error:'pilot_expired_or_mismatched'},403);
+   if(body.area_id!==undefined&&data?.area_id!==body.area_id)return reply({ok:false,error:'selected_area_mismatch'},422);
    if(!eligible(data,false))return reply({ok:false,error:'incomplete_public_data'},422);
    return reply({...sanitize(data),access_mode:pilot?'owner_public_pilot':useService?'official_service_viewer':'official_anonymous',...(pilot&&data.public_visibility_probe?{public_visibility_probe:data.public_visibility_probe}:{})});
   }catch(e){
