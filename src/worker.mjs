@@ -71,6 +71,10 @@ export function createWorker(upstream=core,publicLookup=undefined) {
     if(auth.length>512||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),secret))
       return reply({ok:false,error:'unauthorized'},401);
     if(path==='/health'&&request.method==='GET') return reply({ok:true,version:VERSION,mode:'preview',owner_configured:!!ownerURL(env),session_secrets_missing:missingSessionSecrets(env),effect_decoder_revision:EFFECT_DECODER_REVISION,effect_decoder_selftest:effectDecoderSelfTest()});
+    if(path==='/public-service-status'){
+      if(request.method!=='GET')return reply({ok:false,error:'method_not_allowed'},405);
+      try{return reply(await service.status(env));}catch{return reply({ok:false,error:'public_service_status_unavailable'},503);}
+    }
     if(path==='/public-service-check'){
       if(request.method!=='POST')return reply({ok:false,error:'method_not_allowed'},405);
       try{
