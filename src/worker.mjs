@@ -1,6 +1,6 @@
-import core from './legacy-core-v023.mjs';
-import {createPublicHandler} from './public-sync-v023.mjs';
-import {createPublicService} from './public-service-v024.mjs';
+import core from './legacy-core-v025.mjs';
+import {createPublicHandler} from './public-sync-v025.mjs';
+import {createPublicService} from './public-service-v025.mjs';
 import {adminAsset} from './public-service-admin-v024.mjs';
 import { EFFECT_DECODER_REVISION, effectDecoderSelfTest } from './diagnostic-data-v018.mjs';
 import {connectionAsset} from './connection-page-v019.mjs';

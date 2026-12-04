@@ -10,4 +10,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check src/legacy-core-v023.mjs && node --check src/public-sync-v023.mjs && node --check src/public-service-v024.mjs && node --check src/public-service-admin-v024.mjs && node --check src/diagnostic-data-v018.mjs && node --check src/worker.mjs && node --test
+      - run: node --check src/legacy-core-v025.mjs && node --check src/public-sync-v025.mjs && node --check src/public-service-v025.mjs && node --check src/public-service-admin-v024.mjs && node --check src/diagnostic-data-v018.mjs && node --check src/worker.mjs && node --test

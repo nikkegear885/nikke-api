@@ -125,8 +125,8 @@ test('only complete JP data can authorize explicit local partial update; full ap
  }
 });
 
-import {normalizePublicURL} from '../src/public-sync-v023.mjs';
-import {anonymousPublicPreview} from '../src/legacy-core-v023.mjs';
+import {normalizePublicURL} from '../src/public-sync-v025.mjs';
+import {anonymousPublicPreview} from '../src/legacy-core-v025.mjs';
 const publicURL='https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-123456789'));
 const betaEnv={PUBLIC_SYNC_LIMITER:{async limit(){return {success:true}}},PUBLIC_SYNC_GLOBAL_LIMITER:{async limit(){return {success:true}}}};
 function pubreq(body,origin='https://nikkegear885.github.io'){return new Request('https://example.test/public-sync-preview',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)});}
@@ -158,7 +158,7 @@ test('public diagnostics distinguish authentication rejection and roster absence
  const p2=await (await other.fetch(pubreq({profile_url:publicURL,area_id:81}),betaEnv)).json();assert.equal(p2.error,'public_roster_unavailable');assert.ok(!JSON.stringify(p2).includes('private'));
 });
 
-import {pilotAllowed,createPublicHandler} from '../src/public-sync-v023.mjs';
+import {pilotAllowed,createPublicHandler} from '../src/public-sync-v025.mjs';
 test('owner public pilot expires, is exact-profile-only, and cannot authorize other regions',()=>{
  const now=Date.parse('2026-12-04T00:00:00+09:00'),e={OWNER_PROFILE_URL:publicURL,PUBLIC_OWNER_PILOT_ENABLED:'true',PUBLIC_OWNER_PILOT_UNTIL:'2026-12-05T00:00:00+09:00'};
  assert.equal(pilotAllowed(e,publicURL,81,now),true);assert.equal(pilotAllowed(e,publicURL,undefined,now),true);
@@ -174,7 +174,7 @@ test('owner pilot never invokes authenticated lookup for arbitrary submitted pro
  await handler(pubreq({profile_url:publicURL,area_id:83}),e);assert.equal(privateCalls,1);assert.equal(anonymousCalls,2);
 });
 
-import {publicVisibilityProbe} from '../src/legacy-core-v023.mjs';
+import {publicVisibilityProbe} from '../src/legacy-core-v025.mjs';
 test('visibility probe retains only allowed schema and small enums, not profile or credentials',()=>{
  const p=publicVisibilityProbe({info:{openid:'private-id',username:'private-name',remark:'private-text',game:{show_nikkes:1,privacy:{visible:true,token:'secret'},details:{public_text:'not returned',score:100}}}});
  assert.ok(p.schema.includes('info.game.show_nikkes'));
@@ -183,7 +183,7 @@ test('visibility probe retains only allowed schema and small enums, not profile 
  for(const bad of ['private-id','private-name','private-text','secret','not returned','openid','token'])assert.ok(!JSON.stringify(p).includes(bad));
 });
 
-import {publicServiceEnv,createPublicService} from '../src/public-service-v024.mjs';
+import {publicServiceEnv,createPublicService} from '../src/public-service-v025.mjs';
 test('public viewer session isolation and live proof gate',async()=>{
  const url=n=>'https://www.blablalink.com/user?openid='+encodeURIComponent(btoa('29080-'+n));
  const data=new Map();const kv={async get(k){return data.has(k)?JSON.parse(data.get(k)):null},async put(k,v){data.set(k,v)}};
@@ -208,3 +208,13 @@ test('same owner can be checked in both privacy states before general release',a
  let hidden=true;const s=createPublicService({check:async()=>({state:hidden?'private':'public',code:hidden?1301002:0}),lookup:async()=>({ok:true})});const p={profile_url:e.OWNER_PROFILE_URL,area_id:81};await assert.rejects(()=>s.verify({...p,phase:'public'},e));assert.equal((await s.verify({...p,phase:'private'},e)).ok,true);await assert.rejects(()=>s.lookup(p.profile_url,81,e));hidden=false;assert.equal((await s.verify({...p,phase:'public'},e)).verified,true);assert.equal((await s.lookup(p.profile_url,81,e)).ok,true);
 });
 test('public admin shell contains no credentials and its operation is authenticated',async()=>{const r=await worker.fetch(new Request('https://example.test/public-service-admin'),env);assert.equal(r.status,200);assert.ok(!(await r.text()).includes(key));assert.equal((await worker.fetch(req('/public-service-check',{},'wrong'),env)).status,401);});
+
+import {readPublicLevels} from '../src/legacy-core-v025.mjs';
+import {sanitizePublicLevels} from '../src/public-sync-v025.mjs';
+test('outpost values obey separate visibility and only allow selected-region level fields',()=>{
+ const info={http_status:200,code:0,data:{outpost_info:{synchro_level:703,outpost_battle_level:747,campaign:'not exposed',secret:'not exposed'}}};
+ assert.deepEqual(readPublicLevels(info,81),{area_id:81,synchro_level:703,outpost_battle_level:747,status:'available'});
+ assert.equal(readPublicLevels({...info,code:1301002},81).status,'private');assert.equal(readPublicLevels({...info,code:1303002},81).synchro_level,null);assert.equal(readPublicLevels({...info,http_status:403},81).outpost_battle_level,null);
+ assert.equal(readPublicLevels({...info,data:{outpost_info:{synchro_level:'703',outpost_battle_level:900}}},81).status,'unavailable');
+ const levels=readPublicLevels(info,81);assert.deepEqual(sanitizePublicLevels({area_id:81,levels}),levels);assert.equal(sanitizePublicLevels({area_id:83,levels}).synchro_level,null);assert.equal(sanitizePublicLevels({area_id:81,levels:{...levels,status:'private'}}).outpost_battle_level,null);
+});
