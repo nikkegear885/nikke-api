@@ -218,3 +218,5 @@ test('outpost values obey separate visibility and only allow selected-region lev
  assert.equal(readPublicLevels({...info,data:{outpost_info:{synchro_level:'703',outpost_battle_level:900}}},81).status,'unavailable');
  const levels=readPublicLevels(info,81);assert.deepEqual(sanitizePublicLevels({area_id:81,levels}),levels);assert.equal(sanitizePublicLevels({area_id:83,levels}).synchro_level,null);assert.equal(sanitizePublicLevels({area_id:81,levels:{...levels,status:'private'}}).outpost_battle_level,null);
 });
+
+test('public catalog revision contains only static metadata and requires no account session',async()=>{const r=await worker.fetch(new Request('https://example.test/catalog-version'),{});assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,revision:'20261204-209',character_count:209});assert.equal((await worker.fetch(new Request('https://example.test/catalog-version',{method:'POST'}),{})).status,405);});
